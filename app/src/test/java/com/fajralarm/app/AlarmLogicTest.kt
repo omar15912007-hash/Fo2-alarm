@@ -6,7 +6,9 @@ import com.fajralarm.app.data.MissionType
 import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
 import com.fajralarm.app.ui.ringing.canSnoozeAlarm
+import com.fajralarm.app.ui.ringing.missions.computeTypingMatchStats
 import com.fajralarm.app.ui.ringing.missions.generateMathProblem
+import com.fajralarm.app.ui.ringing.missions.normalizeTypingText
 import com.fajralarm.app.ui.screens.computeActiveStreakDays
 import com.fajralarm.app.ui.screens.formatCompactRemainingTime
 import org.junit.Assert.assertEquals
@@ -191,5 +193,35 @@ class AlarmLogicTest {
             nowMillis = nowCal.timeInMillis
         )
         assertEquals("Ring in 6 hr 42 min", text)
+    }
+
+    @Test
+    fun typingMission_normalizesAndTracksMatchesAccurately() {
+        assertEquals("I'm awake \"now\"", normalizeTypingText("  I\u2019m   awake\n\u201Cnow\u201D  ", trimEnd = true))
+
+        val exact = computeTypingMatchStats("I am awake!", "i am awake!")
+        assertTrue(exact.isComplete)
+        assertEquals(null, exact.firstMismatchIndex)
+        assertEquals(1f, exact.progress, 0.001f)
+
+        val curly = computeTypingMatchStats("I'm awake", "I\u2019m awake")
+        assertTrue(curly.isComplete)
+        assertEquals(null, curly.firstMismatchIndex)
+
+        val typo = computeTypingMatchStats("Wake up", "Waxe up")
+        assertFalse(typo.isComplete)
+        assertEquals(2, typo.firstMismatchIndex)
+        assertEquals(2, typo.correctPrefixLength)
+
+        val extra = computeTypingMatchStats("Go", "Go!")
+        assertFalse(extra.isComplete)
+        assertEquals(2, extra.firstMismatchIndex)
+
+        val arabic = computeTypingMatchStats(
+            "الحمد لله الذي أحيانا بعد ما أماتنا",
+            "الحمد لله الذي أحيانا بعد ما أماتنا"
+        )
+        assertTrue(arabic.isComplete)
+        assertEquals(null, arabic.firstMismatchIndex)
     }
 }

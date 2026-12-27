@@ -1,21 +1,83 @@
 package com.fajralarm.app.ui.ringing.missions
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fajralarm.app.ui.theme.*
+import kotlinx.coroutines.delay
+
+const val DEFAULT_TYPING_QUOTE = "I am awake, energized, and ready for today!"
+
+data class TypingMatchStats(
+    val correctPrefixLength: Int,
+    val firstMismatchIndex: Int?,
+    val isComplete: Boolean,
+    val progress: Float
+)
+
+fun normalizeTypingText(raw: String, trimEnd: Boolean = false): String {
+    val normalized = raw
+        .replace('\u2019', '\'')
+        .replace('\u2018', '\'')
+        .replace('\u201C', '"')
+        .replace('\u201D', '"')
+        .replace(Regex("\\s+"), " ")
+        .trimStart()
+    return if (trimEnd) normalized.trimEnd() else normalized
+}
+
+fun computeTypingMatchStats(target: String, input: String): TypingMatchStats {
+    val cleanTarget = normalizeTypingText(target, trimEnd = true).ifEmpty { DEFAULT_TYPING_QUOTE }
+    val normalizedInput = normalizeTypingText(input, trimEnd = false)
+    val trimmedInput = normalizeTypingText(input, trimEnd = true)
+
+    var correctPrefix = 0
+    var firstMismatch: Int? = null
+    val sharedLen = minOf(normalizedInput.length, cleanTarget.length)
+
+    for (i in 0 until sharedLen) {
+        if (normalizedInput[i].equals(cleanTarget[i], ignoreCase = true)) {
+            if (firstMismatch == null) correctPrefix++
+        } else if (firstMismatch == null) {
+            firstMismatch = i
+        }
+    }
+
+    if (firstMismatch == null && normalizedInput.length > cleanTarget.length) {
+        firstMismatch = cleanTarget.length
+    }
+
+    val isComplete = trimmedInput.isNotEmpty() && trimmedInput.equals(cleanTarget, ignoreCase = true)
+    val progress = (correctPrefix.toFloat() / cleanTarget.length.toFloat()).coerceIn(0f, 1f)
+
+    return TypingMatchStats(
+        correctPrefixLength = correctPrefix,
+        firstMismatchIndex = firstMismatch,
+        isComplete = isComplete,
+        progress = progress
+    )
+}
 
 @Composable
 fun TypingMissionView(
@@ -26,40 +88,89 @@ fun TypingMissionView(
     val currentOnSuccess by rememberUpdatedState(onSuccess)
     val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
     var userText by remember { mutableStateOf("") }
+    var pasteWarning by remember { mutableStateOf(false) }
     var hasCompleted by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
 
-    val cleanTarget = targetQuote
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .ifEmpty { "I am awake, energized, and ready for today!" }
-    val cleanInput = userText.replace(Regex("\\s+"), " ").trim()
+    val cleanTarget = remember(targetQuote) {
+        normalizeTypingText(targetQuote, trimEnd = true).ifEmpty { DEFAULT_TYPING_QUOTE }
+    }
+    val normalizedInput = remember(userText) {
+        normalizeTypingText(userText, trimEnd = false)
+    }
+    val stats = remember(cleanTarget, userText) {
+        computeTypingMatchStats(cleanTarget, userText)
+    }
 
-    // Calculate match percentage
-    var matchingChars = 0
-    for (i in 0 until minOf(cleanInput.length, cleanTarget.length)) {
-        if (cleanInput[i].equals(cleanTarget[i], ignoreCase = true)) {
-            matchingChars++
+    val animatedProgress by animateFloatAsState(targetValue = stats.progress, label = "typingProg")
+
+    LaunchedEffect(Unit) {
+        delay(150)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    LaunchedEffect(pasteWarning) {
+        if (pasteWarning) {
+            delay(2000)
+            pasteWarning = false
         }
     }
-    val matchProgress = if (cleanTarget.isNotEmpty()) {
-        (matchingChars.toFloat() / cleanTarget.length.toFloat()).coerceIn(0f, 1f)
-    } else 1f
 
-    val animatedProgress by animateFloatAsState(targetValue = matchProgress, label = "typingProg")
-
-    LaunchedEffect(cleanInput, cleanTarget) {
-        if (!hasCompleted && cleanInput.equals(cleanTarget, ignoreCase = true) && cleanInput.isNotEmpty()) {
+    LaunchedEffect(stats.isComplete) {
+        if (!hasCompleted && stats.isComplete) {
             hasCompleted = true
             currentOnSuccess()
+        }
+    }
+
+    val highlightedTarget = remember(cleanTarget, normalizedInput) {
+        buildAnnotatedString {
+            cleanTarget.forEachIndexed { index, ch ->
+                when {
+                    index < normalizedInput.length -> {
+                        if (normalizedInput[index].equals(ch, ignoreCase = true)) {
+                            pushStyle(SpanStyle(color = EmeraldGreen, fontWeight = FontWeight.Bold))
+                        } else {
+                            pushStyle(
+                                SpanStyle(
+                                    color = TextWhite,
+                                    background = DangerRed,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        append(ch)
+                        pop()
+                    }
+                    index == normalizedInput.length -> {
+                        pushStyle(
+                            SpanStyle(
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                textDecoration = TextDecoration.Underline
+                            )
+                        )
+                        append(ch)
+                        pop()
+                    }
+                    else -> {
+                        pushStyle(SpanStyle(color = TextMuted))
+                        append(ch)
+                        pop()
+                    }
+                }
+            }
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp),
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -69,7 +180,12 @@ fun TypingMissionView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Keyboard, contentDescription = null, tint = VividCyan, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.Keyboard,
+                        contentDescription = null,
+                        tint = AlarmyRed,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Typing Mission",
@@ -79,10 +195,10 @@ fun TypingMissionView(
                     )
                 }
                 Text(
-                    text = "${(animatedProgress * 100).toInt()}% Match",
-                    fontSize = 14.sp,
+                    text = "${stats.correctPrefixLength}/${cleanTarget.length} · ${(animatedProgress * 100).toInt()}%",
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = VividCyan
+                    color = if (stats.isComplete) EmeraldGreen else AlarmyRed
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -92,7 +208,7 @@ fun TypingMissionView(
             )
         }
 
-        // Target Affirmation Quote Card
+        // Target Phrase Card with live per-character highlight
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -101,50 +217,93 @@ fun TypingMissionView(
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "TYPE THE FOLLOWING PHRASE:",
+                    text = "TYPE THE PHRASE BELOW",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = VividCyan,
+                    color = TextSecondary,
                     letterSpacing = 1.sp
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "\"$cleanTarget\"",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextWhite,
-                    lineHeight = 26.sp
+                    text = highlightedTarget,
+                    fontSize = 20.sp,
+                    lineHeight = 30.sp
                 )
             }
         }
 
-        // Text Input Field
+        // Input Field (anti-paste + auto-focus + clear button)
         OutlinedTextField(
             value = userText,
-            onValueChange = {
+            onValueChange = { newValue ->
+                if (newValue.length - userText.length > 2) {
+                    pasteWarning = true
+                    return@OutlinedTextField
+                }
+                pasteWarning = false
                 currentOnUserInteraction()
-                userText = it
+                userText = if (newValue.length <= cleanTarget.length + 10) newValue else userText
             },
-            placeholder = { Text("Start typing the quote here...", color = TextMuted) },
+            placeholder = { Text("Start typing here...", color = TextMuted) },
+            trailingIcon = {
+                if (userText.isNotEmpty()) {
+                    IconButton(onClick = {
+                        currentOnUserInteraction()
+                        userText = ""
+                        pasteWarning = false
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
+                capitalization = KeyboardCapitalization.None,
+                imeAction = ImeAction.Done
+            ),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = TextWhite,
                 unfocusedTextColor = TextWhite,
-                focusedBorderColor = AlarmyRed,
-                unfocusedBorderColor = AlarmyDivider,
+                focusedBorderColor = when {
+                    stats.firstMismatchIndex != null -> DangerRed
+                    stats.isComplete -> EmeraldGreen
+                    else -> AlarmyRed
+                },
+                unfocusedBorderColor = when {
+                    stats.firstMismatchIndex != null -> DangerRed
+                    stats.isComplete -> EmeraldGreen
+                    else -> AlarmyDivider
+                },
                 focusedContainerColor = AlarmyCard,
                 unfocusedContainerColor = AlarmyCard
             ),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
+            minLines = 2,
+            maxLines = 4,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(120.dp)
+                .focusRequester(focusRequester)
         )
 
-        // Helper Note
+        // Compact live feedback line
         Text(
-            text = "Accurate typing confirms consciousness and prevents sleep inertia.",
+            text = when {
+                pasteWarning -> "Pasting is disabled — type each character"
+                stats.firstMismatchIndex != null -> "Typo at character ${stats.firstMismatchIndex + 1} — check highlighted letter"
+                else -> "Type the phrase above to dismiss the alarm"
+            },
             fontSize = 12.sp,
-            color = TextMuted
+            fontWeight = if (pasteWarning || stats.firstMismatchIndex != null) FontWeight.SemiBold else FontWeight.Normal,
+            color = when {
+                pasteWarning -> AmberWarning
+                stats.firstMismatchIndex != null -> DangerRed
+                else -> TextMuted
+            },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

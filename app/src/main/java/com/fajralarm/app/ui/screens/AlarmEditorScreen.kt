@@ -502,7 +502,37 @@ fun AlarmEditorScreen(
                     }
 
                     MissionType.TYPING -> {
-                        Text("Phrase to type", fontSize = 12.sp, color = TextSecondary)
+                        val presets = listOf(
+                            "I am awake and ready for today!",
+                            "No snooze, get up now!",
+                            "Success starts with early mornings",
+                            "الحمد لله الذي أحيانا بعد ما أماتنا"
+                        )
+                        Text("Quick presets", fontSize = 12.sp, color = TextSecondary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            presets.forEach { preset ->
+                                AlarmyChip(
+                                    label = preset,
+                                    selected = typingQuote.trim() == preset,
+                                    onClick = { typingQuote = preset }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Phrase to type", fontSize = 12.sp, color = TextSecondary)
+                            Text("${typingQuote.trim().length} chars", fontSize = 11.sp, color = TextMuted)
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         OutlinedTextField(
                             value = typingQuote,

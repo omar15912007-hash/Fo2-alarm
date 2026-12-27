@@ -1,7 +1,7 @@
 {
-  "latestVersionCode": 5,
-  "latestVersionName": "1.0.4",
-  "releaseNotes": "Fo2 v1.0.4 - إصلاح جذري لمشكلة الأذونات والصلاحيات (تحديث فوري لحالة الصلاحيات، إضافة فحص درع الحماية والإشعارات وشاشة القفل)، وإصلاح شاشة التحقق من الاستيقاظ (Wake-Up Check) لتظهر مباشرة على الشاشة مع عداد تنازلي وزر أنا صاحي ومنع تكرار رنين المنبه اللانهائي.",
+  "latestVersionCode": 6,
+  "latestVersionName": "1.0.5",
+  "releaseNotes": "Fo2 v1.0.5 - إعادة تصميم كاملة بواجهة Alarmy الداكنة (#121318 / #FF3B4E)، حذف جميع النغمات الموسيقية (17 نغمة بدون موسيقى)، إضافة استيراد نغمة مخصصة من الجهاز، تحسين مهمة الكتابة (تلوين كل حرف، منع اللصق، إصلاح تداخل الكيبورد، عبارات جاهزة)، وإصلاح أخطاء الصوت والمهام وعجلة الوقت والـ Wake-Up Check.",
   "isForceUpdate": false,
-  "apkDownloadUrl": "https://github.com/omar15912007-hash/Fo2-alarm/releases/download/v1.0.4/Alarm.apk"
+  "apkDownloadUrl": "https://github.com/omar15912007-hash/Fo2-alarm/releases/download/v1.0.5/Alarm.apk"
 }
