@@ -363,8 +363,8 @@ fun SoundPickerSheet(
                                 border = BorderStroke(
                                     width = 1.dp,
                                     color = when {
-                                        isPlaying || isSelected -> AlarmyRed
-                                        else -> Color(0xFF262936)
+                                        isPlaying || isSelected -> AlarmyBlue
+                                        else -> AlarmyDivider
                                     }
                                 ),
                                 modifier = Modifier

@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 fun Modifier.alarmyCard(
     shape: Shape = RoundedCornerShape(16.dp),
     isActive: Boolean = true,
-    borderColor: Color = Color(0xFF262936),
+    borderColor: Color = AlarmyDivider,
     borderWidth: Dp = 1.dp
 ): Modifier = this
     .clip(shape)
@@ -133,7 +133,7 @@ fun GlowingGradientProgressBar(
                     .fillMaxWidth(animatedProgress)
                     .fillMaxHeight()
                     .clip(shape)
-                    .background(AlarmyRed)
+                    .background(CyanGlowGradient)
             )
         }
     }
@@ -180,8 +180,8 @@ fun PulsingNeonAura(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        AlarmyRed.copy(alpha = 0.55f),
-                        AlarmyRedDark.copy(alpha = 0.22f),
+                        AlarmyBlue.copy(alpha = 0.55f),
+                        AlarmyTeal.copy(alpha = 0.22f),
                         Color.Transparent
                     )
                 ),
@@ -221,7 +221,7 @@ fun CircularCountdownMuteRing(
             )
             if (sweepAngle > 0f) {
                 drawArc(
-                    color = AlarmyRed,
+                    color = AlarmyBlue,
                     startAngle = -90f,
                     sweepAngle = sweepAngle,
                     useCenter = false,

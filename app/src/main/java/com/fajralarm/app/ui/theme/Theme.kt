@@ -5,8 +5,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
 private val DarkColorScheme = darkColorScheme(
-    primary = AlarmyRed,
-    secondary = AlarmyRed,
+    primary = AlarmyBlue,
+    secondary = AlarmyTeal,
     tertiary = AlarmyTeal,
     background = AlarmyBackground,
     surface = AlarmyCard,

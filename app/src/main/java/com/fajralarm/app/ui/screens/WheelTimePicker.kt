@@ -1,6 +1,7 @@
 package com.fajralarm.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
@@ -31,8 +32,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Alarmy-style clean wheel time picker with centered selection band,
- * tabular numerals, tick haptics, and accurate center-item selection math.
+ * Clean wheel time picker with aligned AM/PM, HH, and MM columns inside one 60.dp selection frame.
  */
 @Composable
 fun WheelTimePicker(
@@ -47,10 +47,11 @@ fun WheelTimePicker(
     val currentOnHourChanged by rememberUpdatedState(onHourChanged)
     val currentOnMinuteChanged by rememberUpdatedState(onMinuteChanged)
     val currentOnAmPmChanged by rememberUpdatedState(onAmPmChanged)
-    val haptic = LocalHapticFeedback.current
 
+    val amPmList = remember { listOf("AM", "PM") }
     val hoursList = remember { (1..12).toList() }
     val minutesList = remember { (0..59).toList() }
+    val itemHeight = 60.dp
 
     Box(
         modifier = modifier
@@ -58,13 +59,14 @@ fun WheelTimePicker(
             .height(210.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Clean flat Alarmy center selection band
+        // Unified 60dp center selection frame matching all three wheel columns
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(itemHeight)
                 .clip(RoundedCornerShape(14.dp))
                 .background(AlarmySurfaceElevated)
+                .border(1.dp, AlarmyBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
         )
 
         Row(
@@ -74,37 +76,22 @@ fun WheelTimePicker(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // AM / PM Column (Left, clean Alarmy style)
-            Column(
-                modifier = Modifier
-                    .weight(0.85f)
-                    .height(104.dp),
-                verticalArrangement = Arrangement.SpaceEvenly,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AmPmPill(
-                    label = "AM",
-                    selected = isAm,
-                    onClick = {
-                        if (!isAm) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnAmPmChanged(true)
-                        }
+            // 1. Scrollable & Tappable 2-item AM / PM Wheel (active item centered inside the 60dp frame)
+            FiniteWheel(
+                items = amPmList,
+                selectedIndex = if (isAm) 0 else 1,
+                onSelectedIndexChanged = { newIndex ->
+                    val newIsAm = newIndex == 0
+                    if (newIsAm != isAm) {
+                        currentOnAmPmChanged(newIsAm)
                     }
-                )
-                AmPmPill(
-                    label = "PM",
-                    selected = !isAm,
-                    onClick = {
-                        if (isAm) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnAmPmChanged(false)
-                        }
-                    }
-                )
-            }
+                },
+                itemLabel = { it },
+                modifier = Modifier.weight(0.9f),
+                itemHeight = itemHeight
+            )
 
-            // Hours Wheel (1..12)
+            // 2. Hours Wheel (01..12)
             Infinite3DWheel(
                 items = hoursList,
                 selectedValue = hour12,
@@ -114,7 +101,8 @@ fun WheelTimePicker(
                     }
                 },
                 itemLabel = { String.format("%02d", it) },
-                modifier = Modifier.weight(1.1f)
+                modifier = Modifier.weight(1.1f),
+                itemHeight = itemHeight
             )
 
             Text(
@@ -126,7 +114,7 @@ fun WheelTimePicker(
                 modifier = Modifier.padding(bottom = 4.dp)
             )
 
-            // Minutes Wheel (00..59)
+            // 3. Minutes Wheel (00..59)
             Infinite3DWheel(
                 items = minutesList,
                 selectedValue = minute,
@@ -136,34 +124,91 @@ fun WheelTimePicker(
                     }
                 },
                 itemLabel = { String.format("%02d", it) },
-                modifier = Modifier.weight(1.1f)
+                modifier = Modifier.weight(1.1f),
+                itemHeight = itemHeight
             )
         }
     }
 }
 
 @Composable
-private fun AmPmPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
+private fun FiniteWheel(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelectedIndexChanged: (Int) -> Unit,
+    itemLabel: (String) -> String,
+    modifier: Modifier = Modifier,
+    itemHeight: Dp = 60.dp
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.85f)
-            .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) AlarmyRed else AlarmyCard)
-            .bouncyClickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    val currentOnSelected by rememberUpdatedState(onSelectedIndexChanged)
+    val haptic = LocalHapticFeedback.current
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceIn(0, items.lastIndex))
+    val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedIndex) {
+        val target = selectedIndex.coerceIn(0, items.lastIndex)
+        if (!listState.isScrollInProgress && findCenteredItemIndex(listState) != target) {
+            listState.animateScrollToItem(target)
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { findCenteredItemIndex(listState) }
+            .mapNotNull { it }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { centerIndex ->
+                if (centerIndex in items.indices) {
+                    currentOnSelected(centerIndex)
+                    runCatching {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            }
+    }
+
+    LazyColumn(
+        state = listState,
+        flingBehavior = flingBehavior,
+        contentPadding = PaddingValues(vertical = itemHeight),
+        modifier = modifier.height(itemHeight * 3),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            color = if (selected) TextWhite else TextMuted
-        )
+        items(items.size) { index ->
+            val itemOffsetRatio by remember {
+                derivedStateOf { calculateItemOffsetRatio(listState, index) }
+            }
+            val scale = (1f - (abs(itemOffsetRatio) * 0.18f)).coerceIn(0.82f, 1f)
+            val alpha = (1f - (abs(itemOffsetRatio) * 0.65f)).coerceIn(0.35f, 1f)
+            val isCenter = abs(itemOffsetRatio) < 0.45f
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(itemHeight)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                    }
+                    .clickable {
+                        coroutineScope.launch {
+                            listState.animateScrollToItem(index)
+                        }
+                        currentOnSelected(index)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = itemLabel(items[index]),
+                    fontSize = if (isCenter) 22.sp else 17.sp,
+                    fontWeight = if (isCenter) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isCenter) AlarmyTeal else TextMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
     }
 }
 
@@ -195,7 +240,6 @@ private fun <T> Infinite3DWheel(
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
     val coroutineScope = rememberCoroutineScope()
 
-    // Compute the visually centered item index directly from layoutInfo (fixes off-by-1 selection bug)
     LaunchedEffect(listState) {
         snapshotFlow { findCenteredItemIndex(listState) }
             .mapNotNull { it }

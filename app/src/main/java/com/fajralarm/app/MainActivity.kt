@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
                             Scaffold(
                                 bottomBar = {
                                     Column {
-                                        HorizontalDivider(color = Color(0xFF242733), thickness = 1.dp)
+                                        HorizontalDivider(color = AlarmyDivider, thickness = 1.dp)
                                         NavigationBar(
                                             containerColor = AlarmyCardDisabled,
                                             contentColor = TextWhite,
