@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
@@ -22,6 +23,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.fajralarm.app.R
 import com.fajralarm.app.data.AlarmRepository
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.ui.ringing.AlarmRingingActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,7 @@ class AlarmService : Service() {
 
     private var mediaPlayer: MediaPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private var isMuted: Boolean = false
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -140,7 +143,7 @@ class AlarmService : Service() {
         isAlarmCurrentlyRinging = true
 
         // Acquire CPU WakeLock for foreground ringing duration
-        if (serviceWakeLock == null) {
+        if (serviceWakeLock == null || serviceWakeLock?.isHeld != true) {
             try {
                 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
                 serviceWakeLock = pm.newWakeLock(
@@ -208,23 +211,32 @@ class AlarmService : Service() {
             runCatching { loudnessEnhancer?.release() }
             loudnessEnhancer = null
             mediaPlayer?.release()
+            mediaPlayer = null
 
-            val resId = resources.getIdentifier(soundResName, "raw", packageName)
-            val audioRes = if (resId != 0) resId else R.raw.siren
-
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                val afd = resources.openRawResourceFd(audioRes)
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                isLooping = true
-                prepare()
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                audioFocusRequest = focusReq
+                runCatching { audioManager.requestAudioFocus(focusReq) }
             }
+
+            val repository = AlarmRepository(this)
+            val player = SoundCatalog.createPreparedMediaPlayer(
+                context = this,
+                soundId = soundResName,
+                repository = repository,
+                useAlarmUsage = true,
+                isLooping = true
+            ) ?: return
             mediaPlayer = player
 
             if (loudBoost && player.audioSessionId != 0) {
@@ -308,11 +320,13 @@ class AlarmService : Service() {
 
     fun pauseAudio() {
         isMuted = true
+        runCatching { loudnessEnhancer?.enabled = false }
         mediaPlayer?.setVolume(0.0f, 0.0f)
     }
 
     fun resumeAudio() {
         isMuted = false
+        runCatching { loudnessEnhancer?.enabled = currentLoudBoost }
         mediaPlayer?.setVolume(targetVolume, targetVolume)
     }
 
@@ -326,12 +340,20 @@ class AlarmService : Service() {
         gentleWakeJob?.cancel()
         antiDismissWatchdogJob?.cancel()
 
-        // 1. Stop audio playback and release MediaPlayer & LoudnessEnhancer resources
+        // 1. Stop audio playback and release MediaPlayer, AudioFocus & LoudnessEnhancer resources
         runCatching {
             loudnessEnhancer?.enabled = false
             loudnessEnhancer?.release()
         }
         loudnessEnhancer = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { req ->
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                runCatching { audioManager?.abandonAudioFocusRequest(req) }
+            }
+        }
+        audioFocusRequest = null
 
         try {
             mediaPlayer?.let { player ->
@@ -411,10 +433,9 @@ class AlarmService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setContentTitle(
-                if (label.isNotBlank() && !label.equals("Alarm", ignoreCase = true)) "⏰ Fo2! $label"
-                else "⏰ Fo2 Men El Noom!"
+                if (label.isNotBlank()) "Alarm · $label" else "Alarm"
             )
-            .setContentText("Fo2 delwa2ty w 7el el mission 3ashan te2fel el alarm")
+            .setContentText("Tap to dismiss and complete your wake-up mission")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

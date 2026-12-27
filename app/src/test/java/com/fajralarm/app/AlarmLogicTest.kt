@@ -3,10 +3,12 @@ package com.fajralarm.app
 import com.fajralarm.app.data.AlarmHistoryRecord
 import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.MissionType
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
 import com.fajralarm.app.ui.ringing.canSnoozeAlarm
 import com.fajralarm.app.ui.ringing.missions.generateMathProblem
 import com.fajralarm.app.ui.screens.computeActiveStreakDays
+import com.fajralarm.app.ui.screens.formatCompactRemainingTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -144,5 +146,50 @@ class AlarmLogicTest {
                 assertTrue("Negative answer ${problem.answer} at difficulty $difficulty", problem.answer >= 0)
             }
         }
+    }
+
+    @Test
+    fun soundCatalog_sanitizesRemovedMusicalSounds() {
+        for (removed in SoundCatalog.REMOVED_MUSICAL_SOUNDS) {
+            assertEquals(SoundCatalog.DEFAULT_SOUND_ID, SoundCatalog.sanitizeSoundId(removed))
+        }
+        assertEquals(SoundCatalog.DEFAULT_SOUND_ID, SoundCatalog.sanitizeSoundId(null))
+        assertEquals(SoundCatalog.DEFAULT_SOUND_ID, SoundCatalog.sanitizeSoundId("   "))
+        assertEquals("rooster", SoundCatalog.sanitizeSoundId("rooster"))
+        assertEquals("custom:abc-123", SoundCatalog.sanitizeSoundId("custom:abc-123"))
+    }
+
+    @Test
+    fun soundCatalog_builtInSoundsExcludeAllMusicalSounds() {
+        assertEquals(17, SoundCatalog.builtInSounds.size)
+        val builtInIds = SoundCatalog.builtInSounds.map { it.resName }.toSet()
+        for (removed in SoundCatalog.REMOVED_MUSICAL_SOUNDS) {
+            assertFalse("Musical sound $removed must not remain in builtInSounds", removed in builtInIds)
+        }
+    }
+
+    @Test
+    fun soundCatalog_cleansCustomDisplayName() {
+        assertEquals("Fajr Azan", SoundCatalog.cleanDisplayNameFromFileName("Fajr Azan.mp3"))
+        assertEquals("alarm_tone", SoundCatalog.cleanDisplayNameFromFileName("alarm_tone.m4a"))
+        assertEquals("morning.bell", SoundCatalog.cleanDisplayNameFromFileName("morning.bell.WAV"))
+        assertEquals("ring", SoundCatalog.cleanDisplayNameFromFileName("ring.ogg"))
+        assertEquals("Custom Ringtone", SoundCatalog.cleanDisplayNameFromFileName("   "))
+        assertEquals("Custom Ringtone", SoundCatalog.cleanDisplayNameFromFileName(".mp3"))
+    }
+
+    @Test
+    fun formatCompactRemainingTime_usesAlarmyFormat() {
+        val nowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.OCTOBER, 24, 8, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val text = formatCompactRemainingTime(
+            hour24 = 14,
+            minute = 42,
+            daysOfWeek = emptyList(),
+            nowMillis = nowCal.timeInMillis
+        )
+        assertEquals("Ring in 6 hr 42 min", text)
     }
 }

@@ -33,7 +33,10 @@ fun ShakeMissionView(
     onUserInteraction: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
     var shakesRemaining by remember { mutableIntStateOf(targetShakes) }
+    var sensorUnavailable by remember { mutableStateOf(false) }
 
     val threshold = when (sensitivityLevel) {
         1 -> 16.5f // Low sensitivity (requires vigorous shakes)
@@ -66,13 +69,13 @@ fun ShakeMissionView(
                     val speed = sqrt(((x - lastX) * (x - lastX) + (y - lastY) * (y - lastY) + (z - lastZ) * (z - lastZ)).toDouble()) / diffTime * 10000
 
                     if (speed > threshold * 100) {
-                        onUserInteraction()
+                        currentOnUserInteraction()
                         if (shakesRemaining > 1) {
                             shakesRemaining--
                         } else {
                             shakesRemaining = 0
                             hasCompleted = true
-                            onSuccess()
+                            currentOnSuccess()
                         }
                     }
 
@@ -87,6 +90,8 @@ fun ShakeMissionView(
 
         if (accelerometer != null) {
             sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+        } else {
+            sensorUnavailable = true
         }
 
         onDispose {
@@ -94,10 +99,11 @@ fun ShakeMissionView(
         }
     }
 
-    val progress by animateFloatAsState(
-        targetValue = (targetShakes - shakesRemaining).toFloat() / targetShakes.toFloat(),
-        label = "shakeProg"
-    )
+        val safeTarget = targetShakes.coerceAtLeast(1)
+        val progress by animateFloatAsState(
+            targetValue = (safeTarget - shakesRemaining).toFloat() / safeTarget.toFloat(),
+            label = "shakeProg"
+        )
 
     Column(
         modifier = Modifier
@@ -142,15 +148,15 @@ fun ShakeMissionView(
             modifier = Modifier
                 .size(220.dp)
                 .clip(CircleShape)
-                .background(DarkSurface),
+                .background(AlarmyCard),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxSize(),
                 strokeWidth = 12.dp,
-                color = ElectricBlue,
-                trackColor = CardBackground
+                color = AlarmyRed,
+                trackColor = AlarmySurfaceElevated
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -174,13 +180,17 @@ fun ShakeMissionView(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(shape = RoundedCornerShape(18.dp)),
+                .alarmyCard(shape = RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Text(
-                text = "Shake your phone up and down firmly until the counter reaches zero!",
+                text = if (sensorUnavailable) {
+                    "Accelerometer sensor unavailable on this device."
+                } else {
+                    "Shake your phone up and down firmly until the counter reaches zero."
+                },
                 fontSize = 13.sp,
-                color = TextMuted,
+                color = if (sensorUnavailable) AmberWarning else TextSecondary,
                 modifier = Modifier.padding(16.dp)
             )
         }

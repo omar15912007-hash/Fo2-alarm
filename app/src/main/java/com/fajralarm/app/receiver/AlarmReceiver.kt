@@ -49,7 +49,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "Fo2App:AlarmReceiverWakeLock"
             )
-            wakeLock.acquire(60_000L) // Safe 60-second wake lock
+            wakeLock.acquire(10_000L) // Safe 10-second bridge wake lock
         } catch (e: Exception) {
             Log.e(TAG, "Error acquiring wake lock", e)
         }

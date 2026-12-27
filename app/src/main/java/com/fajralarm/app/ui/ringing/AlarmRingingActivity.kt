@@ -13,10 +13,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
@@ -25,7 +25,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -34,7 +35,9 @@ import androidx.core.content.ContextCompat
 import com.fajralarm.app.data.AlarmHistoryRecord
 import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.AlarmRepository
+import com.fajralarm.app.data.AppGlobalSettings
 import com.fajralarm.app.data.MissionType
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
 import com.fajralarm.app.receiver.WakeUpCheckReceiver
 import com.fajralarm.app.service.AlarmService
@@ -59,6 +62,9 @@ class AlarmRingingActivity : ComponentActivity() {
     private val isPreviewModeState = mutableStateOf(false)
     private val isWakeUpCheckModeState = mutableStateOf(false)
     private val isWakeUpRetriggerState = mutableStateOf(false)
+    private val triggerNonceState = mutableIntStateOf(0)
+    private val globalSettingsState = mutableStateOf(AppGlobalSettings())
+    private var wakeUpConfirmCallback: ((String) -> Unit)? = null
     private var startTimeMillis: Long = 0L
 
     private fun resolveAlarmFromIntent(intent: Intent?) {
@@ -72,12 +78,17 @@ class AlarmRingingActivity : ComponentActivity() {
             runCatching { gson.fromJson(alarmJson, AlarmModel::class.java) }.getOrNull()
         } else {
             null
-        } ?: repository.getAlarmById(alarmId) ?: AlarmModel(id = alarmId.ifBlank { "default" }, label = "Wake Up!")
+        } ?: repository.getAlarmById(alarmId) ?: AlarmModel(id = alarmId.ifBlank { "default" }, label = "Wake Up")
 
+        val sanitized = resolved.copy(soundResName = SoundCatalog.sanitizeSoundId(resolved.soundResName))
+
+        startTimeMillis = System.currentTimeMillis()
+        globalSettingsState.value = repository.getGlobalSettings()
         isPreviewModeState.value = isPreview
         isWakeUpCheckModeState.value = isWakeUpCheck
         isWakeUpRetriggerState.value = isWakeUpRetrigger
-        activeAlarmState.value = resolved
+        activeAlarmState.value = sanitized
+        triggerNonceState.intValue++
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -90,7 +101,6 @@ class AlarmRingingActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        startTimeMillis = System.currentTimeMillis()
 
         // 1. Full-Screen Lock Screen & Wake-up Flags
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -119,26 +129,27 @@ class AlarmRingingActivity : ComponentActivity() {
         resolveAlarmFromIntent(intent)
 
         // Listen for notification "I'm Awake" action while Wake-Up Check screen is open
-        WakeUpCheckReceiver.onWakeUpCheckConfirmed = { confirmedAlarmId ->
+        val callback: (String) -> Unit = { confirmedAlarmId ->
             if (isWakeUpCheckModeState.value &&
                 (confirmedAlarmId.isBlank() || confirmedAlarmId == activeAlarmState.value?.id)
             ) {
                 runOnUiThread { finish() }
             }
         }
-
-        val globalSettings = repository.getGlobalSettings()
-        val isUnlimitedMutes = globalSettings.maxQuickMutes == -1
-        val totalMuteLimitSecs = globalSettings.missionTimeLimitSeconds.coerceAtLeast(10)
+        wakeUpConfirmCallback = callback
+        WakeUpCheckReceiver.onWakeUpCheckConfirmed = callback
 
         setContent {
             FajrAlarmTheme {
-                val targetAlarm = activeAlarmState.value ?: AlarmModel(label = "Wake Up!")
+                val targetAlarm = activeAlarmState.value ?: AlarmModel(label = "Wake Up")
                 val isPreview = isPreviewModeState.value
                 val isWakeUpCheckMode = isWakeUpCheckModeState.value
+                val triggerNonce = triggerNonceState.intValue
+                val globalSettings = globalSettingsState.value
+                val isUnlimitedMutes = globalSettings.maxQuickMutes == -1
+                val totalMuteLimitSecs = globalSettings.missionTimeLimitSeconds.coerceAtLeast(10)
 
                 if (isWakeUpCheckMode) {
-                    // Dedicated On-Screen Wake-Up Check View
                     WakeUpCheckScreen(
                         alarm = targetAlarm,
                         timeoutSeconds = WakeUpCheckReceiver.TIMEOUT_SECONDS,
@@ -146,18 +157,19 @@ class AlarmRingingActivity : ComponentActivity() {
                             WakeUpCheckReceiver.cancelWakeUpCheck(this@AlarmRingingActivity, targetAlarm.id)
                             Toast.makeText(
                                 this@AlarmRingingActivity,
-                                "✅ Wake-Up Confirmed! Have a great day!",
+                                "Wake-Up Check confirmed!",
                                 Toast.LENGTH_SHORT
                             ).show()
                             finish()
                         },
                         onTimeoutExpired = {
-                            // User did not confirm within 100s -> start siren and switch to mission screen
+                            // Cancel pending broadcast timeout before starting alarm to prevent double-fire
+                            WakeUpCheckReceiver.cancelPendingTimeoutOnly(this@AlarmRingingActivity, targetAlarm.id)
                             isWakeUpCheckModeState.value = false
                             isWakeUpRetriggerState.value = true
                             val serviceIntent = Intent(this@AlarmRingingActivity, AlarmService::class.java).apply {
                                 putExtra("EXTRA_ALARM_ID", targetAlarm.id)
-                                putExtra("EXTRA_SOUND_RES", targetAlarm.soundResName)
+                                putExtra("EXTRA_SOUND_RES", SoundCatalog.sanitizeSoundId(targetAlarm.soundResName))
                                 putExtra("EXTRA_LABEL", "${targetAlarm.label} (Check Failed)")
                                 putExtra("EXTRA_VIBRATE", targetAlarm.isVibrate)
                                 putExtra("EXTRA_VOLUME", targetAlarm.volume)
@@ -168,20 +180,21 @@ class AlarmRingingActivity : ComponentActivity() {
                         }
                     )
                 } else {
-                    var isMissionActive by remember(targetAlarm.id, targetAlarm.missionType) {
-                        mutableStateOf(targetAlarm.missionType == MissionType.NONE)
+                    var isMissionActive by remember(targetAlarm.id, triggerNonce) {
+                        mutableStateOf(false)
                     }
-                    var isMuted by remember(targetAlarm.id) { mutableStateOf(false) }
-                    var activeMuteTotalSecs by remember(targetAlarm.id) { mutableIntStateOf(totalMuteLimitSecs) }
-                    var remainingMuteUses by remember(targetAlarm.id) {
+                    var isMuted by remember(targetAlarm.id, triggerNonce) { mutableStateOf(false) }
+                    var activeMuteTotalSecs by remember(targetAlarm.id, triggerNonce) {
+                        mutableIntStateOf(totalMuteLimitSecs)
+                    }
+                    var remainingMuteUses by remember(targetAlarm.id, triggerNonce) {
                         mutableIntStateOf(if (isUnlimitedMutes) 9999 else globalSettings.maxQuickMutes)
                     }
-                    var missionTimeoutRemaining by remember(targetAlarm.id) {
+                    var missionTimeoutRemaining by remember(targetAlarm.id, triggerNonce) {
                         mutableIntStateOf(totalMuteLimitSecs)
                     }
 
-                    // Inactivity countdown: if muted, countdown runs without overwriting custom 10s quick mute
-                    LaunchedEffect(isMissionActive, isMuted) {
+                    LaunchedEffect(isMissionActive, isMuted, triggerNonce) {
                         if (isMissionActive && isMuted) {
                             if (missionTimeoutRemaining <= 0) {
                                 missionTimeoutRemaining = activeMuteTotalSecs
@@ -190,30 +203,32 @@ class AlarmRingingActivity : ComponentActivity() {
                                 delay(1000)
                                 missionTimeoutRemaining--
                             }
-                            // Timeout reached! Unmute siren at full volume
                             resumeSiren()
                             isMuted = false
                         }
                     }
 
-                    Scaffold(containerColor = PitchBlack) { innerPadding ->
+                    Scaffold(containerColor = AlarmyDeepBackground) { innerPadding ->
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
                         ) {
-                            if (!isMissionActive && targetAlarm.missionType != MissionType.NONE) {
-                                // Ringing Alarm Landing Screen
+                            if (!isMissionActive) {
                                 RingingAlarmLandingScreen(
                                     alarm = targetAlarm,
                                     canSnooze = canSnoozeAlarm(targetAlarm, isPreview) && !isWakeUpRetriggerState.value,
-                                    onStartMission = {
-                                        isMissionActive = true
-                                        if (targetAlarm.muteDuringMission && globalSettings.isMuteAudioDuringMissionEnabled) {
-                                            activeMuteTotalSecs = totalMuteLimitSecs
-                                            missionTimeoutRemaining = totalMuteLimitSecs
-                                            pauseSiren()
-                                            isMuted = true
+                                    onPrimaryAction = {
+                                        if (targetAlarm.missionType == MissionType.NONE) {
+                                            onMissionCompleted(targetAlarm)
+                                        } else {
+                                            isMissionActive = true
+                                            if (targetAlarm.muteDuringMission && globalSettings.isMuteAudioDuringMissionEnabled) {
+                                                activeMuteTotalSecs = totalMuteLimitSecs
+                                                missionTimeoutRemaining = totalMuteLimitSecs
+                                                pauseSiren()
+                                                isMuted = true
+                                            }
                                         }
                                     },
                                     onSnooze = {
@@ -221,13 +236,11 @@ class AlarmRingingActivity : ComponentActivity() {
                                     }
                                 )
                             } else {
-                                // Active Mission Solving View
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .statusBarsPadding()
                                 ) {
-                                    // Top Glowing Gradient Countdown Timer Bar
                                     if (isMuted) {
                                         val progress by animateFloatAsState(
                                             targetValue = (missionTimeoutRemaining.toFloat() / activeMuteTotalSecs.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
@@ -236,8 +249,8 @@ class AlarmRingingActivity : ComponentActivity() {
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(GlassCardStart)
-                                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                                .background(AlarmyCard)
+                                                .padding(horizontal = 16.dp, vertical = 10.dp)
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -248,32 +261,31 @@ class AlarmRingingActivity : ComponentActivity() {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Filled.VolumeMute,
                                                         contentDescription = null,
-                                                        tint = CyanGlow,
+                                                        tint = AlarmyRed,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
-                                                        text = "Mute active: ${missionTimeoutRemaining}s",
+                                                        text = "Muted · ${missionTimeoutRemaining}s",
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = CyanGlow
+                                                        color = TextWhite
                                                     )
                                                 }
                                                 Text(
-                                                    text = "Siren will resume if idle",
+                                                    text = "Resumes if idle",
                                                     fontSize = 11.sp,
-                                                    color = TextMuted
+                                                    color = TextSecondary
                                                 )
                                             }
                                             Spacer(modifier = Modifier.height(6.dp))
                                             GlowingGradientProgressBar(
                                                 progress = progress,
-                                                height = 6.dp
+                                                height = 5.dp
                                             )
                                         }
                                     }
 
-                                    // Interactive Mission Component
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -330,26 +342,14 @@ class AlarmRingingActivity : ComponentActivity() {
                                                 )
                                             }
                                             MissionType.NONE -> {
-                                                Box(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Button(
-                                                        onClick = { onMissionCompleted(targetAlarm) },
-                                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                                                        shape = RoundedCornerShape(16.dp),
-                                                        modifier = Modifier.padding(32.dp)
-                                                    ) {
-                                                        Text("Dismiss Alarm", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                                    }
-                                                }
+                                                onMissionCompleted(targetAlarm)
                                             }
                                         }
                                     }
 
-                                    // Bottom Temporary Mute Controls (limited uses or unlimited)
+                                    // Bottom Temporary Mute Bar
                                     Surface(
-                                        color = DarkSurface,
+                                        color = AlarmyCard,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -357,16 +357,16 @@ class AlarmRingingActivity : ComponentActivity() {
                                                 .fillMaxWidth()
                                                 .navigationBarsPadding()
                                                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                                                .height(56.dp),
+                                                .height(52.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = if (isUnlimitedMutes) "Mutes left: ∞" else "Mutes left: $remainingMuteUses",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = TextMuted
-                                                )
+                                                text = if (isUnlimitedMutes) "Quick mutes: ∞" else "Quick mutes left: $remainingMuteUses",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = TextSecondary
+                                            )
 
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -395,11 +395,9 @@ class AlarmRingingActivity : ComponentActivity() {
                                                     },
                                                     enabled = muteEnabled,
                                                     interactionSource = muteInteraction,
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = ButtonDefaults.outlinedButtonColors(
-                                                        contentColor = CyanGlow
-                                                    ),
-                                                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanGlow.copy(alpha = 0.5f)),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextWhite),
+                                                    border = BorderStroke(1.dp, if (muteEnabled) AlarmyRed else AlarmyDivider),
                                                     modifier = Modifier.bouncyPress(muteInteraction)
                                                 ) {
                                                     Icon(
@@ -409,7 +407,7 @@ class AlarmRingingActivity : ComponentActivity() {
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
-                                                        text = if (isMuted) "Muted" else "Quick Mute (10s)",
+                                                        text = if (isMuted) "Muted" else "Mute 10s",
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.Bold
                                                     )
@@ -437,9 +435,10 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (WakeUpCheckReceiver.onWakeUpCheckConfirmed != null) {
+        if (wakeUpConfirmCallback != null && WakeUpCheckReceiver.onWakeUpCheckConfirmed === wakeUpConfirmCallback) {
             WakeUpCheckReceiver.onWakeUpCheckConfirmed = null
         }
+        wakeUpConfirmCallback = null
         super.onDestroy()
     }
 
@@ -469,7 +468,6 @@ class AlarmRingingActivity : ComponentActivity() {
         stopAlarmService()
         WakeUpCheckReceiver.cancelWakeUpCheck(this, alarm.id)
 
-        // Persist updated snooze count WITHOUT mutating the alarm's saved hour/minute or repeat days
         if (repository.getAlarmById(alarm.id) != null) {
             val updatedSnoozeAlarm = alarm.copy(currentSnoozeCount = alarm.currentSnoozeCount + 1)
             repository.saveOrUpdateAlarm(updatedSnoozeAlarm)
@@ -478,7 +476,6 @@ class AlarmRingingActivity : ComponentActivity() {
         val triggerAtMillis = System.currentTimeMillis() + (alarm.snoozeIntervalMinutes * 60_000L)
         AlarmScheduler.scheduleSnooze(this, alarm.id, triggerAtMillis)
 
-        // Record Snooze in History
         val timeTakenSec = ((System.currentTimeMillis() - startTimeMillis) / 1000).toInt()
         repository.addHistoryRecord(
             AlarmHistoryRecord(
@@ -495,19 +492,15 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 
     private fun onMissionCompleted(alarm: AlarmModel) {
-        // 1. Synchronously clear ringing state and stop audio service immediately
         stopAlarmService()
 
-        // Preview/Test mode: never mutate saved alarms, history, or wake-up checks
         if (isPreviewModeState.value) {
             finish()
             return
         }
 
-        // 2. Permanently cancel any active snooze schedulers for this alarm
         AlarmScheduler.cancelAlarm(this, alarm.id)
 
-        // 3. Reset snooze count and either auto-disable one-shot alarm or reschedule repeating alarm
         val existingSavedAlarm = repository.getAlarmById(alarm.id)
         if (existingSavedAlarm != null) {
             if (existingSavedAlarm.daysOfWeek.isEmpty()) {
@@ -520,7 +513,6 @@ class AlarmRingingActivity : ComponentActivity() {
             }
         }
 
-        // 4. Record success in History
         val timeTakenSec = ((System.currentTimeMillis() - startTimeMillis) / 1000).toInt()
         repository.addHistoryRecord(
             AlarmHistoryRecord(
@@ -533,12 +525,11 @@ class AlarmRingingActivity : ComponentActivity() {
             )
         )
 
-        // 5. Schedule Follow-Up Wake-Up Check ONLY on initial dismissal (never loop on retrigger)
         if (alarm.isWakeUpCheckEnabled && !isWakeUpRetriggerState.value) {
             WakeUpCheckReceiver.scheduleWakeUpCheck(this, alarm)
             Toast.makeText(
                 this,
-                "⏰ Wake-Up Check scheduled in ${alarm.wakeUpCheckMinutes} min",
+                "Wake-Up Check scheduled in ${alarm.wakeUpCheckMinutes} min",
                 Toast.LENGTH_SHORT
             ).show()
         } else {
@@ -549,11 +540,6 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 }
 
-/**
- * Full-Screen On-Display Wake-Up Check Screen:
- * Appears directly over the lockscreen when the Wake-Up Check timer fires,
- * giving the user a visible 100-second countdown and a prominent "I'm Awake" button.
- */
 @Composable
 fun WakeUpCheckScreen(
     alarm: AlarmModel,
@@ -561,10 +547,10 @@ fun WakeUpCheckScreen(
     onConfirmAwake: () -> Unit,
     onTimeoutExpired: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val currentOnTimeoutExpired by rememberUpdatedState(onTimeoutExpired)
     var remainingSeconds by remember { mutableIntStateOf(timeoutSeconds) }
 
-    // Gentle double-vibration pulse on appearance to alert user without sounding the loud siren
     LaunchedEffect(Unit) {
         runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -588,7 +574,7 @@ fun WakeUpCheckScreen(
             delay(1000)
             remainingSeconds--
         }
-        onTimeoutExpired()
+        currentOnTimeoutExpired()
     }
 
     val progress by animateFloatAsState(
@@ -596,7 +582,7 @@ fun WakeUpCheckScreen(
         label = "wakeUpCheckProgress"
     )
 
-    Scaffold(containerColor = PitchBlack) { innerPadding ->
+    Scaffold(containerColor = AlarmyDeepBackground) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -607,18 +593,18 @@ fun WakeUpCheckScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Header
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = ElectricBlue.copy(alpha = 0.2f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanGlow.copy(alpha = 0.5f))
+                    shape = RoundedCornerShape(10.dp),
+                    color = AlarmyRedSoft,
+                    border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = "👀 WAKE-UP CHECK • تأكيد الاستيقاظ",
-                        fontSize = 13.sp,
+                        text = "WAKE-UP CHECK",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CyanGlow,
+                        color = AlarmyRed,
+                        letterSpacing = 1.4.sp,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
@@ -626,22 +612,21 @@ fun WakeUpCheckScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Are You Still Awake?",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Black,
+                    text = "Are you awake?",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
                     color = TextWhite,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (alarm.label.isNotBlank()) "Alarm: ${alarm.label}" else "Confirm you didn't fall back asleep",
+                    text = if (alarm.label.isNotBlank()) alarm.label else "Confirm before the alarm rings again",
                     fontSize = 14.sp,
-                    color = TextMuted,
+                    color = TextSecondary,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Center Countdown Ring & Animated Clock
             Box(
                 modifier = Modifier.size(230.dp),
                 contentAlignment = Alignment.Center
@@ -651,32 +636,32 @@ fun WakeUpCheckScreen(
                     progress = { progress },
                     modifier = Modifier.fillMaxSize(),
                     strokeWidth = 10.dp,
-                    color = CyanGlow,
-                    trackColor = CardBackground
+                    color = AlarmyRed,
+                    trackColor = AlarmySurfaceElevated
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TwinBellAlarmClockLogo(
-                        size = 76.dp,
+                        size = 68.dp,
                         isRinging = true
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "${remainingSeconds}s",
                         fontSize = 44.sp,
-                        fontWeight = FontWeight.Black,
-                        color = TextWhite
+                        fontWeight = FontWeight.Bold,
+                        color = TextWhite,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
                     Text(
                         text = "REMAINING",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CyanGlow,
-                        letterSpacing = 1.5.sp
+                        color = TextSecondary,
+                        letterSpacing = 1.4.sp
                     )
                 }
             }
 
-            // Bottom Confirmation Card & Action Button
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -685,23 +670,23 @@ fun WakeUpCheckScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 16.dp)
-                        .glassCard(shape = RoundedCornerShape(18.dp)),
-                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                        .alarmyCard(shape = RoundedCornerShape(16.dp)),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Tap the button below before the timer hits 0s, or the alarm siren will restart!",
+                            text = "Tap below before the timer ends or the alarm will ring again.",
                             fontSize = 13.sp,
-                            color = TextWhite,
+                            color = TextSecondary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         GlowingGradientProgressBar(
                             progress = progress,
-                            height = 8.dp
+                            height = 6.dp
                         )
                     }
                 }
@@ -711,24 +696,24 @@ fun WakeUpCheckScreen(
                     onClick = onConfirmAwake,
                     interactionSource = confirmInteraction,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
+                        .height(58.dp)
                         .bouncyPress(confirmInteraction)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = TextWhite,
-                        modifier = Modifier.size(26.dp)
+                        tint = AlarmyDeepBackground,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "I'm Awake! (أنا صاحي)",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Black,
-                        color = TextWhite
+                        text = "I'm awake",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AlarmyDeepBackground
                     )
                 }
             }
@@ -740,7 +725,7 @@ fun WakeUpCheckScreen(
 fun RingingAlarmLandingScreen(
     alarm: AlarmModel,
     canSnooze: Boolean,
-    onStartMission: () -> Unit,
+    onPrimaryAction: () -> Unit,
     onSnooze: () -> Unit
 ) {
     var nowDate by remember { mutableStateOf(Date()) }
@@ -756,121 +741,139 @@ fun RingingAlarmLandingScreen(
     val amPm = remember(nowDate) {
         SimpleDateFormat("a", Locale.getDefault()).format(nowDate)
     }
+    val dateLine = remember(nowDate) {
+        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(nowDate)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(AlarmyDeepBackground)
             .statusBarsPadding()
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top Time & Alarm Label
+        // Top Date, Massive Tabular Clock & Label
         Column(
-            modifier = Modifier.padding(top = 24.dp),
+            modifier = Modifier.padding(top = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = if (alarm.label.isNotBlank() && !alarm.label.equals("Alarm", ignoreCase = true)) {
-                    "FO2! • " + alarm.label.uppercase()
-                } else {
-                    "FO2 MEN EL NOOM!"
-                },
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                color = VividCyan,
-                letterSpacing = 2.sp
+                text = dateLine,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextSecondary
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = currentTime,
-                    fontSize = 68.sp,
-                    fontWeight = FontWeight.Black,
-                    color = TextWhite
+                    fontSize = 76.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextWhite,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = amPm,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = VividCyan,
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
+            }
+            if (alarm.label.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = alarm.label,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextWhite.copy(alpha = 0.9f),
+                    textAlign = TextAlign.Center
                 )
             }
         }
 
-        // Center Vibrating Twin-Bell Canvas Logo with Pulsing Neon Aura
+        // Subtle Center Pulsing Ring
         Box(
-            modifier = Modifier.size(220.dp),
+            modifier = Modifier.size(190.dp),
             contentAlignment = Alignment.Center
         ) {
-            PulsingNeonAura(baseSize = 190.dp)
+            PulsingNeonAura(baseSize = 170.dp)
             TwinBellAlarmClockLogo(
-                size = 140.dp,
+                size = 112.dp,
                 isRinging = true
             )
         }
 
-        // Bottom Action Buttons with Spring Bouncy Micro-Interactions
+        // Alarmy Bottom Controls: Subtle Snooze Pill + Full-Width Crimson Red Button
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Big Electric Blue Button: Start Mission
-            val startInteraction = remember { MutableInteractionSource() }
-            Button(
-                onClick = onStartMission,
-                interactionSource = startInteraction,
-                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .bouncyPress(startInteraction)
-            ) {
-                Icon(Icons.Default.Bolt, contentDescription = null, tint = TextWhite, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Fo2 w 7el el Mission (${alarm.missionType.displayName})",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextWhite
-                )
-            }
-
-            // Snooze Button (if enabled & within snooze limit)
             if (canSnooze) {
                 val snoozeInteraction = remember { MutableInteractionSource() }
                 val snoozeLabel = if (alarm.maxSnoozeCount < 999) {
                     val remaining = (alarm.maxSnoozeCount - alarm.currentSnoozeCount).coerceAtLeast(1)
-                    "Snooze (${alarm.snoozeIntervalMinutes} min • $remaining left)"
+                    "Snooze · ${alarm.snoozeIntervalMinutes} min ($remaining left)"
                 } else {
-                    "Snooze (${alarm.snoozeIntervalMinutes} min)"
+                    "Snooze · ${alarm.snoozeIntervalMinutes} min"
                 }
-                OutlinedButton(
-                    onClick = onSnooze,
-                    interactionSource = snoozeInteraction,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMuted),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CardBackground),
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = AlarmyCard,
+                    border = BorderStroke(1.dp, AlarmyDivider),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
                         .bouncyPress(snoozeInteraction)
                 ) {
-                    Icon(Icons.Default.Snooze, contentDescription = null, tint = TextMuted)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = snoozeLabel,
-                        fontSize = 14.sp,
-                        color = TextMuted
-                    )
+                    TextButton(
+                        onClick = onSnooze,
+                        interactionSource = snoozeInteraction,
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Snooze,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = snoozeLabel,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextWhite
+                        )
+                    }
                 }
+            }
+
+            val primaryInteraction = remember { MutableInteractionSource() }
+            Button(
+                onClick = onPrimaryAction,
+                interactionSource = primaryInteraction,
+                colors = ButtonDefaults.buttonColors(containerColor = AlarmyRed),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .bouncyPress(primaryInteraction)
+            ) {
+                Text(
+                    text = if (alarm.missionType == MissionType.NONE) {
+                        "Dismiss"
+                    } else {
+                        "Dismiss · ${alarm.missionType.displayName}"
+                    },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextWhite
+                )
             }
         }
     }

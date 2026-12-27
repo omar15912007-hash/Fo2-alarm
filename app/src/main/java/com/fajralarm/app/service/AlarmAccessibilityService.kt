@@ -9,6 +9,8 @@ import com.fajralarm.app.ui.ringing.AlarmRingingActivity
 
 class AlarmAccessibilityService : AccessibilityService() {
 
+    private var lastInterceptTimeMs = 0L
+
     private val suspiciousPackages = listOf(
         "com.android.settings",
         "com.google.android.packageinstaller",
@@ -33,7 +35,11 @@ class AlarmAccessibilityService : AccessibilityService() {
                 className.contains("PowerOff", ignoreCase = true)
 
         if (isTryingToEvade) {
-            Toast.makeText(this, "⚠️ Alarm is active! Solve your mission to dismiss.", Toast.LENGTH_SHORT).show()
+            val now = System.currentTimeMillis()
+            if (now - lastInterceptTimeMs < 1500L) return
+            lastInterceptTimeMs = now
+
+            Toast.makeText(this, "Alarm is active! Complete your mission to dismiss.", Toast.LENGTH_SHORT).show()
 
             // Re-launch Alarm Ringing Activity immediately to cover the screen
             try {

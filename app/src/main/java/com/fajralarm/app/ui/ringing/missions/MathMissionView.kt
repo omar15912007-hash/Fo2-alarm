@@ -86,7 +86,7 @@ fun MathMissionView(
     var hasCompleted by remember { mutableStateOf(false) }
 
     val progress by animateFloatAsState(
-        targetValue = currentRound.toFloat() / totalQuestions.toFloat(),
+        targetValue = (currentRound - 1).toFloat() / totalQuestions.coerceAtLeast(1).toFloat(),
         label = "mathProg"
     )
 
@@ -142,9 +142,9 @@ fun MathMissionView(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(vertical = 12.dp)
-                .glassCard(shape = RoundedCornerShape(24.dp)),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                .alarmyCard(shape = RoundedCornerShape(20.dp)),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Column(
                 modifier = Modifier
@@ -209,9 +209,9 @@ fun MathMissionView(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = when {
-                                isOk -> ElectricBlue
-                                isClear -> CardBackground
-                                else -> DarkSurface
+                                isOk -> AlarmyRed
+                                isClear -> AlarmySurfaceElevated
+                                else -> AlarmyCard
                             },
                             modifier = Modifier
                                 .weight(1f)

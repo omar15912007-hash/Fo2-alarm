@@ -260,7 +260,7 @@ fun GlassmorphicUpdateDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Flagship Update Available",
+                    text = "Update Available",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextWhite,

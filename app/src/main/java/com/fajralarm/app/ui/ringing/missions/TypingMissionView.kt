@@ -23,6 +23,8 @@ fun TypingMissionView(
     onSuccess: () -> Unit,
     onUserInteraction: () -> Unit = {}
 ) {
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
     var userText by remember { mutableStateOf("") }
     var hasCompleted by remember { mutableStateOf(false) }
 
@@ -48,7 +50,7 @@ fun TypingMissionView(
     LaunchedEffect(cleanInput, cleanTarget) {
         if (!hasCompleted && cleanInput.equals(cleanTarget, ignoreCase = true) && cleanInput.isNotEmpty()) {
             hasCompleted = true
-            onSuccess()
+            currentOnSuccess()
         }
     }
 
@@ -94,7 +96,7 @@ fun TypingMissionView(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(shape = RoundedCornerShape(20.dp)),
+                .alarmyCard(shape = RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
@@ -120,17 +122,17 @@ fun TypingMissionView(
         OutlinedTextField(
             value = userText,
             onValueChange = {
-                onUserInteraction()
+                currentOnUserInteraction()
                 userText = it
             },
             placeholder = { Text("Start typing the quote here...", color = TextMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = TextWhite,
                 unfocusedTextColor = TextWhite,
-                focusedBorderColor = ElectricBlue,
-                unfocusedBorderColor = CardBackground,
-                focusedContainerColor = DarkSurface,
-                unfocusedContainerColor = DarkSurface
+                focusedBorderColor = AlarmyRed,
+                unfocusedBorderColor = AlarmyDivider,
+                focusedContainerColor = AlarmyCard,
+                unfocusedContainerColor = AlarmyCard
             ),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier

@@ -33,6 +33,8 @@ fun MemoryMatrixMissionView(
     val totalTiles = gridDimension * gridDimension
     val tilesToMemorizeCount = (gridDimension + 1).coerceAtMost(totalTiles / 2)
     val coroutineScope = rememberCoroutineScope()
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
 
     var currentRound by remember { mutableIntStateOf(1) }
     var targetTiles by remember { mutableStateOf(setOf<Int>()) }
@@ -50,7 +52,7 @@ fun MemoryMatrixMissionView(
         isError = false
     }
 
-    LaunchedEffect(currentRound) {
+    LaunchedEffect(currentRound, gridDimension) {
         startNewRound()
     }
 
@@ -94,10 +96,10 @@ fun MemoryMatrixMissionView(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = if (isMemorizingPhase) "👀 Memorize the glowing blue tiles!" else "👉 Tap the tiles you memorized (${userSelectedTiles.size}/$tilesToMemorizeCount)",
+                text = if (isMemorizingPhase) "Memorize the highlighted tiles" else "Tap the memorized tiles (${userSelectedTiles.size}/$tilesToMemorizeCount)",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isMemorizingPhase) VividCyan else TextWhite
+                color = if (isMemorizingPhase) AlarmyRed else TextWhite
             )
         }
 
@@ -106,8 +108,8 @@ fun MemoryMatrixMissionView(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(24.dp))
-                .background(DarkSurface)
+                .clip(RoundedCornerShape(20.dp))
+                .background(AlarmyCard)
                 .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -124,8 +126,8 @@ fun MemoryMatrixMissionView(
                     val tileColor by animateColorAsState(
                         targetValue = when {
                             isError && userSelectedTiles.contains(index) -> DangerRed
-                            shouldGlow -> ElectricBlue
-                            else -> CardBackground
+                            shouldGlow -> AlarmyRed
+                            else -> AlarmySurfaceElevated
                         },
                         label = "tileColor"
                     )
@@ -133,10 +135,10 @@ fun MemoryMatrixMissionView(
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(tileColor)
                             .bouncyClickable(enabled = !isMemorizingPhase && !isError && !hasCompleted) {
-                                onUserInteraction()
+                                currentOnUserInteraction()
                                 if (!targetTiles.contains(index)) {
                                     // Wrong tile tapped! Flash red briefly, then restart round
                                     isError = true
@@ -151,7 +153,7 @@ fun MemoryMatrixMissionView(
                                     if (updated.containsAll(targetTiles)) {
                                         if (currentRound >= totalRounds) {
                                             hasCompleted = true
-                                            onSuccess()
+                                            currentOnSuccess()
                                         } else {
                                             currentRound++
                                         }
@@ -167,7 +169,7 @@ fun MemoryMatrixMissionView(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(shape = RoundedCornerShape(16.dp)),
+                .alarmyCard(shape = RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Text(

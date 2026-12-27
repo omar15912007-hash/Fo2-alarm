@@ -119,15 +119,15 @@ fun HistoryStatsTab(repository: AlarmRepository) {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "History & Stats",
-                        fontSize = 20.sp,
+                        text = "Morning",
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextWhite
                     )
                     Text(
                         text = "Your wake-up consistency & logs",
                         fontSize = 12.sp,
-                        color = VividCyan
+                        color = TextSecondary
                     )
                 }
             }
@@ -162,8 +162,8 @@ fun HistoryStatsTab(repository: AlarmRepository) {
                     Text(
                         text = "$successRate%",
                         fontSize = 26.sp,
-                        fontWeight = FontWeight.Black,
-                        color = VividCyan
+                        fontWeight = FontWeight.Bold,
+                        color = AlarmyRed
                     )
                     Text("On-time wakeups", fontSize = 10.sp, color = EmeraldGreen)
                 }

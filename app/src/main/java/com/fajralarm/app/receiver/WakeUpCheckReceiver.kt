@@ -17,6 +17,7 @@ import com.fajralarm.app.MainActivity
 import com.fajralarm.app.R
 import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.AlarmRepository
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.service.AlarmService
 import com.fajralarm.app.ui.ringing.AlarmRingingActivity
 
@@ -114,6 +115,30 @@ class WakeUpCheckReceiver : BroadcastReceiver() {
                 Log.w(TAG, "Exact timeout restricted; falling back to setAndAllowWhileIdle", se)
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
             }
+        }
+
+        /**
+         * Cancels only the pending timeout PendingIntent, notification, and WakeLock
+         * without invoking [onWakeUpCheckConfirmed] (used when UI timeout already fired).
+         */
+        fun cancelPendingTimeoutOnly(context: Context, alarmId: String) {
+            val appContext = context.applicationContext
+            val am = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val timeoutIntent = Intent(appContext, WakeUpCheckReceiver::class.java).apply {
+                action = ACTION_TIMEOUT_EXPIRED
+            }
+            val timeoutPending = PendingIntent.getBroadcast(
+                appContext,
+                getTimeoutRequestCode(alarmId),
+                timeoutIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.cancel(timeoutPending)
+            timeoutPending.cancel()
+
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+            releaseWakeLock()
         }
 
         /**
@@ -301,6 +326,14 @@ class WakeUpCheckReceiver : BroadcastReceiver() {
             }
 
             ACTION_TIMEOUT_EXPIRED -> {
+                // Prevent double-trigger if AlarmRingingActivity already fired on timeout
+                if (AlarmService.isAlarmCurrentlyRinging && AlarmService.activeAlarmId == alarmId) {
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.cancel(NOTIF_ID)
+                    releaseWakeLock()
+                    return
+                }
+
                 // User did NOT confirm within 100 seconds! Cancel check notification and sound the siren.
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(NOTIF_ID)
@@ -311,7 +344,7 @@ class WakeUpCheckReceiver : BroadcastReceiver() {
 
                 val serviceIntent = Intent(context, AlarmService::class.java).apply {
                     putExtra("EXTRA_ALARM_ID", alarmId)
-                    putExtra("EXTRA_SOUND_RES", alarm?.soundResName ?: "siren")
+                    putExtra("EXTRA_SOUND_RES", SoundCatalog.sanitizeSoundId(alarm?.soundResName))
                     putExtra(
                         "EXTRA_LABEL",
                         if (alarm?.label?.isNotBlank() == true) "${alarm.label} (Check Failed)" else "Wake-Up Check Failed!"

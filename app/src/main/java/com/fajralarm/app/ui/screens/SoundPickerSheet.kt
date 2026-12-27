@@ -1,16 +1,24 @@
 package com.fajralarm.app.ui.screens
 
 import android.media.MediaPlayer
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -18,15 +26,29 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.fajralarm.app.data.AlarmRepository
+import com.fajralarm.app.data.CustomSoundItem
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-data class SoundItem(val resName: String, val displayName: String, val category: String)
+private data class SoundDisplayRow(
+    val id: String,
+    val displayName: String,
+    val subtitle: String,
+    val isCustom: Boolean,
+    val customId: String? = null
+)
 
 @Composable
 fun SoundPickerSheet(
@@ -35,291 +57,429 @@ fun SoundPickerSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var currentlyPlayingRes by remember { mutableStateOf<String?>(null) }
-    var selectedSound by remember { mutableStateOf(currentSound) }
+    val repository = remember(context) { AlarmRepository(context) }
+    val coroutineScope = rememberCoroutineScope()
 
-    DisposableEffect(Unit) {
-        onDispose {
-            previewPlayer?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
+    var customSounds by remember { mutableStateOf(repository.getCustomSounds()) }
+    var selectedSound by remember { mutableStateOf(SoundCatalog.sanitizeSoundId(currentSound)) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var currentlyPlayingId by remember { mutableStateOf<String?>(null) }
+    var isImporting by remember { mutableStateOf(false) }
+
+    fun stopPreview() {
+        previewPlayer?.let { player ->
+            runCatching {
+                if (player.isPlaying) player.stop()
+                player.release()
             }
-            previewPlayer = null
+        }
+        previewPlayer = null
+        currentlyPlayingId = null
+    }
+
+    fun togglePreview(soundId: String) {
+        if (currentlyPlayingId == soundId) {
+            stopPreview()
+            return
+        }
+        stopPreview()
+        val player = SoundCatalog.createPreparedMediaPlayer(
+            context = context,
+            soundId = soundId,
+            repository = repository,
+            useAlarmUsage = false,
+            isLooping = true
+        )
+        if (player != null) {
+            runCatching {
+                player.start()
+                previewPlayer = player
+                currentlyPlayingId = soundId
+            }.onFailure {
+                runCatching { player.release() }
+            }
+        } else {
+            Toast.makeText(context, "Unable to play this sound", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val sounds = listOf(
-        SoundItem("siren", "Alarmy Loud Siren", "Extreme / Loud"),
-        SoundItem("loud1", "Super Loud 1", "Extreme / Loud"),
-        SoundItem("loud2", "Super Loud 2", "Extreme / Loud"),
-        SoundItem("loud3", "Super Loud 3", "Extreme / Loud"),
-        SoundItem("loud4", "Super Loud 4", "Extreme / Loud"),
-        SoundItem("loud5", "Super Loud 5", "Extreme / Loud"),
-        SoundItem("loud6", "Super Loud 6", "Extreme / Loud"),
-        SoundItem("loud7", "Super Loud 7", "Extreme / Loud"),
-        SoundItem("loud8", "Super Loud 8", "Extreme / Loud"),
-        SoundItem("fire_alarm", "Fire Alarm", "Extreme / Loud"),
-        SoundItem("noise", "White Noise Blast", "Extreme / Loud"),
-        SoundItem("digital_alarm", "Digital Alarm", "Classic"),
-        SoundItem("analog_alarm", "Classic Bell Alarm", "Classic"),
-        SoundItem("beep", "Urgent Beeps", "Classic"),
-        SoundItem("rooster", "Morning Rooster", "Nature"),
-        SoundItem("awakening", "Gentle Awakening", "Gentle"),
-        SoundItem("sunshine", "Sunshine Melody", "Gentle"),
-        SoundItem("morning_park", "Morning Park Birds", "Nature"),
-        SoundItem("picnic", "Sunny Picnic", "Gentle"),
-        SoundItem("orkney", "Orkney Breeze", "Gentle"),
-        SoundItem("sleepsound_light_rain", "Light Rain", "Nature"),
-        SoundItem("happy_claps", "Happy Rhythm", "Rhythmic")
-    )
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isImporting = true
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SoundCatalog.importCustomSound(context, uri, repository)
+            }
+            isImporting = false
+            result.onSuccess { item: CustomSoundItem ->
+                customSounds = repository.getCustomSounds()
+                val newId = SoundCatalog.toCustomSoundId(item.id)
+                selectedSound = newId
+                selectedCategory = "All"
+                togglePreview(newId)
+                Toast.makeText(context, "Added \"${item.displayName}\"", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: "Failed to import audio file",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
-    fun togglePreview(resName: String) {
-        if (currentlyPlayingRes == resName) {
-            previewPlayer?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-            previewPlayer = null
-            currentlyPlayingRes = null
-        } else {
-            previewPlayer?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-            val resId = context.resources.getIdentifier(resName, "raw", context.packageName)
-            if (resId != 0) {
-                runCatching {
-                    val player = MediaPlayer.create(context, resId)
-                    player?.isLooping = true
-                    player?.start()
-                    previewPlayer = player
-                    currentlyPlayingRes = if (player != null) resName else null
-                }
-            }
+    DisposableEffect(Unit) {
+        onDispose {
+            stopPreview()
+        }
+    }
+
+    val allRows = remember(customSounds, selectedCategory) {
+        val customRows = customSounds.map {
+            SoundDisplayRow(
+                id = SoundCatalog.toCustomSoundId(it.id),
+                displayName = it.displayName,
+                subtitle = "Custom sound",
+                isCustom = true,
+                customId = it.id
+            )
+        }
+        val builtInRows = SoundCatalog.builtInSounds.map {
+            SoundDisplayRow(
+                id = it.resName,
+                displayName = it.displayName,
+                subtitle = it.category,
+                isCustom = false
+            )
+        }
+        when (selectedCategory) {
+            "My Sounds" -> customRows
+            "All" -> customRows + builtInRows
+            else -> builtInRows.filter { it.subtitle == selectedCategory }
         }
     }
 
     fun dismissSheet() {
-        previewPlayer?.let {
-            if (it.isPlaying) it.stop()
-            it.release()
-        }
-        previewPlayer = null
-        currentlyPlayingRes = null
+        stopPreview()
         onDismiss()
     }
 
-    Dialog(onDismissRequest = { dismissSheet() }) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
+    val categories = listOf("All", "My Sounds", "Loud", "Classic", "Nature")
+
+    Dialog(
+        onDismissRequest = { dismissSheet() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = AlarmyBackground,
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.88f)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                // Header
+                // Header: Close | Sound | Done
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { dismissSheet() }) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = null,
-                            tint = VividCyan,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Ringtone",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextWhite
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = TextWhite
                         )
                     }
-                    IconButton(onClick = { dismissSheet() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextMuted)
+                    Text(
+                        text = "Sound",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextWhite
+                    )
+                    Button(
+                        onClick = {
+                            stopPreview()
+                            onSoundSelected(selectedSound)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AlarmyRed),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Text("Done", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
 
-                Text(
-                    text = "Tap any ringtone to preview & listen instantly",
-                    fontSize = 12.sp,
-                    color = TextMuted,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Sound List
-                LazyColumn(
+                // Prominent "+ Add custom ringtone" card
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AlarmyCard,
+                    border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.45f)),
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = !isImporting) {
+                            audioPickerLauncher.launch(arrayOf("audio/*"))
+                        }
                 ) {
-                    items(sounds) { item ->
-                        val isSelected = selectedSound == item.resName
-                        val isPlaying = currentlyPlayingRes == item.resName
-
-                        // Strict 64dp Row Height to prevent card ballooning or vertical text collapse
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isPlaying) PrimaryBlue.copy(alpha = 0.35f) else if (isSelected) PrimaryBlue.copy(alpha = 0.2f) else CardBackground,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isPlaying) VividCyan else if (isSelected) ElectricBlue else CardBackground
-                            ),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(64.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    selectedSound = item.resName
-                                    togglePreview(item.resName)
-                                }
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(AlarmyRedSoft),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // 1. Radio Selector (24px)
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = {
-                                        selectedSound = item.resName
-                                        togglePreview(item.resName)
-                                    },
-                                    colors = RadioButtonDefaults.colors(
-                                        selectedColor = VividCyan,
-                                        unselectedColor = TextMuted
-                                    ),
-                                    modifier = Modifier.size(24.dp)
+                            if (isImporting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = AlarmyRed
                                 )
-
-                                // 2. Title & Subtitle Column (flex: 1, paddingHorizontal: 12dp)
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 12.dp),
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = item.displayName,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isSelected || isPlaying) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isPlaying) VividCyan else TextWhite,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = item.category,
-                                        fontSize = 11.sp,
-                                        color = TextMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                // 3. Action Pill / Play Button (flexShrink: 0)
-                                if (isPlaying) {
-                                    // Unified horizontal PLAYING pill with circular Stop icon
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = VividCyan.copy(alpha = 0.15f),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, VividCyan),
-                                        modifier = Modifier
-                                            .height(36.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .clickable { togglePreview(item.resName) }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = "PLAYING",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = VividCyan,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                                    .background(VividCyan),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Stop,
-                                                    contentDescription = "Stop",
-                                                    tint = PitchBlack,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    // Standard Circular Play Button
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(DarkSurface)
-                                            .clickable {
-                                                selectedSound = item.resName
-                                                togglePreview(item.resName)
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "Preview",
-                                            tint = VividCyan,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add ringtone",
+                                    tint = AlarmyRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isImporting) "Importing audio..." else "Add custom ringtone",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextWhite
+                            )
+                            Text(
+                                text = "Choose MP3, M4A, WAV, or OGG from device",
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Action Buttons
+                // Category Chips
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = { dismissSheet() }) {
-                        Text("Cancel", color = TextMuted)
+                    categories.forEach { category ->
+                        val isSelected = selectedCategory == category
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedCategory = category },
+                            label = {
+                                Text(
+                                    text = category,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AlarmyRed,
+                                selectedLabelColor = TextWhite,
+                                containerColor = AlarmyCard,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = AlarmyDivider,
+                                selectedBorderColor = AlarmyRed
+                            )
+                        )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            previewPlayer?.let {
-                                if (it.isPlaying) it.stop()
-                                it.release()
-                            }
-                            previewPlayer = null
-                            onSoundSelected(selectedSound)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                        shape = RoundedCornerShape(12.dp)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Sound List
+                if (allRows.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("Done", color = TextWhite, fontWeight = FontWeight.Bold)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "No custom ringtones yet",
+                                fontSize = 14.sp,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = "Tap \"Add custom ringtone\" above to import one.",
+                                fontSize = 12.sp,
+                                color = TextMuted
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(allRows, key = { it.id }) { item ->
+                            val isSelected = selectedSound == item.id
+                            val isPlaying = currentlyPlayingId == item.id
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) AlarmySurfaceElevated else AlarmyCard,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = when {
+                                        isPlaying || isSelected -> AlarmyRed
+                                        else -> Color(0xFF262936)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(62.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        selectedSound = item.id
+                                        togglePreview(item.id)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = {
+                                            selectedSound = item.id
+                                            togglePreview(item.id)
+                                        },
+                                        colors = RadioButtonDefaults.colors(
+                                            selectedColor = AlarmyRed,
+                                            unselectedColor = TextMuted
+                                        ),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 12.dp),
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = item.displayName,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected || isPlaying) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isPlaying) AlarmyRed else TextWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.subtitle,
+                                            fontSize = 11.sp,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    if (item.isCustom && item.customId != null) {
+                                        IconButton(
+                                            onClick = {
+                                                if (currentlyPlayingId == item.id) stopPreview()
+                                                SoundCatalog.deleteCustomSound(context, item.customId, repository)
+                                                customSounds = repository.getCustomSounds()
+                                                if (selectedSound == item.id) {
+                                                    selectedSound = SoundCatalog.DEFAULT_SOUND_ID
+                                                }
+                                                Toast.makeText(context, "Deleted \"${item.displayName}\"", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = "Delete custom sound",
+                                                tint = TextMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+
+                                    if (isPlaying) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(AlarmyRed)
+                                                .clickable { togglePreview(item.id) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Stop,
+                                                contentDescription = "Stop",
+                                                tint = TextWhite,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(AlarmySurfaceElevated)
+                                                .clickable {
+                                                    selectedSound = item.id
+                                                    togglePreview(item.id)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Preview",
+                                                tint = TextWhite,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

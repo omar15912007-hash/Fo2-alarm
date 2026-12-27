@@ -18,19 +18,57 @@ class AlarmRepository(context: Context) {
         private const val KEY_HISTORY = "key_alarm_history"
         private const val KEY_SETTINGS = "key_global_settings"
         private const val KEY_ONBOARDING = "key_has_completed_onboarding"
+        private const val KEY_CUSTOM_SOUNDS = "key_custom_sounds"
     }
 
     // --- ALARMS MANAGEMENT ---
 
+    @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
     fun getAllAlarms(): List<AlarmModel> {
         val json = prefs.getString(KEY_ALARMS, null) ?: return emptyList()
         val type = object : TypeToken<List<AlarmModel>>() {}.type
         return try {
-            gson.fromJson<List<AlarmModel>>(json, type) ?: emptyList()
+            val rawList = gson.fromJson<List<AlarmModel>>(json, type) ?: emptyList()
+            rawList.mapNotNull { alarm ->
+                if (alarm == null) return@mapNotNull null
+                val safeSound = SoundCatalog.sanitizeSoundId(alarm.soundResName)
+                alarm.copy(
+                    id = alarm.id ?: java.util.UUID.randomUUID().toString(),
+                    label = alarm.label ?: "",
+                    daysOfWeek = alarm.daysOfWeek ?: emptyList(),
+                    missionType = alarm.missionType ?: MissionType.MATH,
+                    typingQuote = alarm.typingQuote ?: "I am awake, energized, and ready for today!",
+                    soundResName = safeSound
+                )
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse saved alarms list", e)
             emptyList()
         }
+    }
+
+    // --- CUSTOM SOUNDS MANAGEMENT ---
+
+    fun getCustomSounds(): List<CustomSoundItem> {
+        val json = prefs.getString(KEY_CUSTOM_SOUNDS, null) ?: return emptyList()
+        val type = object : TypeToken<List<CustomSoundItem>>() {}.type
+        return try {
+            gson.fromJson<List<CustomSoundItem>>(json, type) ?: emptyList()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to parse custom sounds list", e)
+            emptyList()
+        }
+    }
+
+    fun addCustomSound(item: CustomSoundItem) {
+        val current = getCustomSounds().filterNot { it.id == item.id }.toMutableList()
+        current.add(0, item)
+        prefs.edit().putString(KEY_CUSTOM_SOUNDS, gson.toJson(current)).apply()
+    }
+
+    fun deleteCustomSound(id: String) {
+        val updated = getCustomSounds().filterNot { it.id == id }
+        prefs.edit().putString(KEY_CUSTOM_SOUNDS, gson.toJson(updated)).apply()
     }
 
     fun getAlarmById(id: String): AlarmModel? {

@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -16,32 +18,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.fajralarm.app.data.AlarmModel
+import com.fajralarm.app.data.AlarmRepository
 import com.fajralarm.app.data.MissionType
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.service.AlarmService
 import com.fajralarm.app.ui.ringing.AlarmRingingActivity
 import com.fajralarm.app.ui.theme.*
 import com.google.gson.Gson
-import java.util.Locale
+import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlarmEditorScreen(
     initialAlarm: AlarmModel? = null,
@@ -50,9 +54,9 @@ fun AlarmEditorScreen(
     onDelete: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val repository = remember(context) { AlarmRepository(context) }
     val haptic = LocalHapticFeedback.current
 
-    // Decoupled 12-hour Time breakdown
     val initial24Hr = initialAlarm?.hour ?: 7
     var hour12 by remember {
         val h = initial24Hr % 12
@@ -61,15 +65,15 @@ fun AlarmEditorScreen(
     var isAm by remember { mutableStateOf(initial24Hr < 12) }
     var minute by remember { mutableIntStateOf(initialAlarm?.minute ?: 0) }
 
-    var label by remember { mutableStateOf(initialAlarm?.label ?: "Wake Up") }
+    var label by remember { mutableStateOf(initialAlarm?.label ?: "") }
     var selectedMission by remember { mutableStateOf(initialAlarm?.missionType ?: MissionType.MATH) }
-    var soundName by remember { mutableStateOf(initialAlarm?.soundResName ?: "siren") }
+    var soundName by remember { mutableStateOf(SoundCatalog.sanitizeSoundId(initialAlarm?.soundResName)) }
     var volume by remember { mutableFloatStateOf(initialAlarm?.volume ?: 1.0f) }
     var isLoudBoost by remember { mutableStateOf(initialAlarm?.isLoudBoostEnabled ?: true) }
     var gentleWakeMinutes by remember { mutableIntStateOf(initialAlarm?.gentleWakeUpMinutes ?: 0) }
     var isVibrate by remember { mutableStateOf(initialAlarm?.isVibrate ?: true) }
 
-    // Mission Details
+    // Mission settings
     var mathDifficulty by remember { mutableIntStateOf(initialAlarm?.mathDifficulty ?: 2) }
     var mathCount by remember { mutableIntStateOf(initialAlarm?.mathQuestionsCount ?: 3) }
     var targetShakes by remember { mutableIntStateOf(initialAlarm?.shakeTargetCount ?: 30) }
@@ -79,7 +83,7 @@ fun AlarmEditorScreen(
     var stepCount by remember { mutableIntStateOf(initialAlarm?.stepTargetCount ?: 20) }
     var squatCount by remember { mutableIntStateOf(initialAlarm?.squatTargetCount ?: 15) }
 
-    // Repeat Days (Default: emptyList() with no days pre-selected)
+    // Repeat Days
     var selectedDays by remember { mutableStateOf(initialAlarm?.daysOfWeek ?: emptyList()) }
 
     // Snooze
@@ -87,18 +91,15 @@ fun AlarmEditorScreen(
     var snoozeInterval by remember { mutableIntStateOf(initialAlarm?.snoozeIntervalMinutes ?: 5) }
     var maxSnoozeCount by remember { mutableIntStateOf(initialAlarm?.maxSnoozeCount ?: 3) }
 
-    // Wake-Up Check (Default OFF)
+    // Wake-Up Check
     var isWakeUpCheckEnabled by remember { mutableStateOf(initialAlarm?.isWakeUpCheckEnabled ?: false) }
     var wakeUpCheckMinutes by remember { mutableIntStateOf(initialAlarm?.wakeUpCheckMinutes ?: 15) }
 
-    // Mute While Solving Mission
+    // Mute while solving mission
     var muteDuringMission by remember { mutableStateOf(initialAlarm?.muteDuringMission ?: true) }
 
-    // Dialog sheets state
     var showSoundSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-
-    // Direct sound preview state
     var soundPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var isSoundPreviewing by remember { mutableStateOf(false) }
 
@@ -118,27 +119,38 @@ fun AlarmEditorScreen(
     ) { }
 
     DisposableEffect(Unit) {
-        onDispose {
-            stopSoundPreview()
+        onDispose { stopSoundPreview() }
+    }
+
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
         }
     }
 
-    val dayLabels = listOf("S", "M", "T", "W", "T", "F", "S")
-
-    // Dynamic 24-hr calculation
     val current24Hour = when {
         isAm && hour12 == 12 -> 0
         isAm -> hour12
         !isAm && hour12 == 12 -> 12
         else -> hour12 + 12
     }
-    val remainingTimeText = formatAlarmRemainingTime(current24Hour, minute, selectedDays)
+    val remainingTimeText = remember(current24Hour, minute, selectedDays, nowMillis) {
+        formatCompactRemainingTime(current24Hour, minute, selectedDays, nowMillis)
+    }
+
+    val resolvedSoundName = remember(soundName, showSoundSheet) {
+        SoundCatalog.resolveDisplayName(context, soundName, repository)
+    }
 
     fun buildCurrentAlarm(): AlarmModel {
+        val cleanQuote = typingQuote.trim().ifEmpty { "I am awake, energized, and ready for today!" }
         return (initialAlarm ?: AlarmModel(hour = current24Hour, minute = minute)).copy(
             hour = current24Hour,
             minute = minute,
-            label = label,
+            label = label.trim(),
+            isEnabled = true,
             daysOfWeek = selectedDays,
             missionType = selectedMission,
             mathDifficulty = mathDifficulty,
@@ -146,10 +158,10 @@ fun AlarmEditorScreen(
             shakeTargetCount = targetShakes,
             shakeSensitivity = shakeSensitivity,
             memoryGridSize = memoryGridSize,
-            typingQuote = typingQuote,
+            typingQuote = cleanQuote,
             stepTargetCount = stepCount,
             squatTargetCount = squatCount,
-            soundResName = soundName,
+            soundResName = SoundCatalog.sanitizeSoundId(soundName),
             volume = volume,
             isLoudBoostEnabled = isLoudBoost,
             gentleWakeUpMinutes = gentleWakeMinutes,
@@ -165,14 +177,13 @@ fun AlarmEditorScreen(
 
     Scaffold(
         topBar = {
-            // BUG FIX #1: Strict Status Bar Padding & 64.dp App Bar Alignment
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(PitchBlack)
+                    .background(AlarmyBackground)
                     .statusBarsPadding()
-                    .height(64.dp)
-                    .padding(horizontal = 16.dp),
+                    .height(58.dp)
+                    .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -180,547 +191,379 @@ fun AlarmEditorScreen(
                     stopSoundPreview()
                     onDismiss()
                 }) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Cancel",
-                        tint = TextWhite,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Icon(Icons.Default.Close, contentDescription = "Cancel", tint = TextWhite)
                 }
 
                 Text(
-                    text = if (initialAlarm == null) "Set Alarm" else "Edit Alarm",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = remainingTimeText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = TextWhite
                 )
 
-                Button(
+                TextButton(
                     onClick = {
                         stopSoundPreview()
-                        onSave(buildCurrentAlarm())
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
+                        val preview = buildCurrentAlarm()
+                        val previewJson = Gson().toJson(preview)
+                        val sIntent = Intent(context, AlarmService::class.java).apply {
+                            putExtra("EXTRA_ALARM_ID", preview.id)
+                            putExtra("EXTRA_SOUND_RES", preview.soundResName)
+                            putExtra("EXTRA_LABEL", preview.label)
+                            putExtra("EXTRA_GENTLE_MINUTES", preview.gentleWakeUpMinutes)
+                            putExtra("EXTRA_VIBRATE", preview.isVibrate)
+                            putExtra("EXTRA_VOLUME", preview.volume)
+                            putExtra("EXTRA_LOUD_BOOST", preview.isLoudBoostEnabled)
+                            putExtra("EXTRA_IS_PREVIEW", true)
+                            putExtra("EXTRA_ALARM_JSON", previewJson)
+                        }
+                        ContextCompat.startForegroundService(context, sIntent)
+
+                        val rIntent = Intent(context, AlarmRingingActivity::class.java).apply {
+                            putExtra("EXTRA_ALARM_ID", preview.id)
+                            putExtra("EXTRA_IS_PREVIEW", true)
+                            putExtra("EXTRA_IS_WAKE_UP_CHECK", false)
+                            putExtra("EXTRA_ALARM_JSON", previewJson)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(rIntent)
+                    }
                 ) {
-                    Text("Save", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = "Preview",
+                        tint = AlarmyRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text("Preview", color = AlarmyRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         },
         bottomBar = {
-            // BUG FIX #1: Dedicated Pinned Bottom Container with Navigation Bar Insets
-            Surface(
-                color = DarkSurface,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
+            Surface(color = AlarmyBackground, modifier = Modifier.fillMaxWidth()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .height(56.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            stopSoundPreview()
-                            val preview = buildCurrentAlarm()
-                            val previewJson = Gson().toJson(preview)
-                            val sIntent = Intent(context, AlarmService::class.java).apply {
-                                putExtra("EXTRA_ALARM_ID", preview.id)
-                                putExtra("EXTRA_SOUND_RES", preview.soundResName)
-                                putExtra("EXTRA_LABEL", preview.label)
-                                putExtra("EXTRA_GENTLE_MINUTES", preview.gentleWakeUpMinutes)
-                                putExtra("EXTRA_VIBRATE", preview.isVibrate)
-                                putExtra("EXTRA_VOLUME", preview.volume)
-                                putExtra("EXTRA_LOUD_BOOST", preview.isLoudBoostEnabled)
-                                putExtra("EXTRA_IS_PREVIEW", true)
-                                putExtra("EXTRA_ALARM_JSON", previewJson)
-                            }
-                            ContextCompat.startForegroundService(context, sIntent)
-
-                            val rIntent = Intent(context, AlarmRingingActivity::class.java).apply {
-                                putExtra("EXTRA_ALARM_ID", preview.id)
-                                putExtra("EXTRA_IS_PREVIEW", true)
-                                putExtra("EXTRA_IS_WAKE_UP_CHECK", false)
-                                putExtra("EXTRA_ALARM_JSON", previewJson)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(rIntent)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VividCyan)
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Preview", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-
                     Button(
                         onClick = {
                             stopSoundPreview()
                             onSave(buildCurrentAlarm())
                         },
                         modifier = Modifier
-                            .weight(1.4f)
-                            .fillMaxHeight(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AlarmyRed)
                     ) {
-                        Text("Save Alarm", color = TextWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Save",
+                            color = TextWhite,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         },
-        containerColor = PitchBlack
+        containerColor = AlarmyBackground
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. BUG FIX #2: Ultra-Smooth 3D Infinite Wheel Picker (Completely Decoupled)
+            // 1. Wheel Time Picker
             WheelTimePicker(
                 hour12 = hour12,
                 minute = minute,
                 isAm = isAm,
-                onHourChanged = { newHour -> hour12 = newHour },
-                onMinuteChanged = { newMinute -> minute = newMinute },
-                onAmPmChanged = { newAm -> isAm = newAm }
+                onHourChanged = { hour12 = it },
+                onMinuteChanged = { minute = it },
+                onAmPmChanged = { isAm = it }
             )
 
-            // Dynamic Remaining Time Subtitle
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = DarkSurface,
-                modifier = Modifier.padding(top = 10.dp, bottom = 12.dp)
+            // 2. Repeat Card
+            val dayLabels = listOf("S", "M", "T", "W", "T", "F", "S")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alarmyCard(shape = RoundedCornerShape(16.dp))
+                    .padding(16.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.AccessTime,
-                        contentDescription = null,
-                        tint = VividCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = remainingTimeText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = VividCyan
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 2. Repeat Days Selector
-            Text(
-                text = "Repeat Days",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextWhite,
-                modifier = Modifier.align(Alignment.Start)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                dayLabels.forEachIndexed { index, labelText ->
-                    val dayNum = index + 1
-                    val isSelected = selectedDays.contains(dayNum)
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isSelected) Brush.horizontalGradient(listOf(ElectricBlue, CyanGlow))
-                                else GlassCardGradient
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) CyanGlow.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.08f),
-                                CircleShape
-                            )
-                            .bouncyClickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedDays = if (isSelected) {
-                                    selectedDays.filter { it != dayNum }
-                                } else {
-                                    selectedDays + dayNum
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = labelText,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSelected) TextWhite else TextMuted
-                        )
-                    }
-                }
-            }
-
-            // Quick Presets: Weekdays, Weekends, Everyday
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(
-                    "Everyday" to listOf(1, 2, 3, 4, 5, 6, 7),
-                    "Weekdays" to listOf(2, 3, 4, 5, 6),
-                    "Weekends" to listOf(1, 7)
-                ).forEach { (presetName, presetDays) ->
-                    val isCurrent = selectedDays.sorted() == presetDays.sorted()
-                    FilterChip(
-                        selected = isCurrent,
-                        onClick = { selectedDays = presetDays },
-                        label = { Text(presetName, fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricBlue.copy(alpha = 0.3f),
-                            selectedLabelColor = VividCyan,
-                            containerColor = DarkSurface,
-                            labelColor = TextMuted
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 3. Mission Selector Grid
-            Text(
-                text = "Wake-Up Mission",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = VividCyan,
-                modifier = Modifier.align(Alignment.Start)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassCard(shape = RoundedCornerShape(18.dp)),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    val missionOptions = listOf(
-                        Triple(MissionType.MATH, "Math Problems", Icons.Default.Calculate),
-                        Triple(MissionType.SHAKE, "Shake Phone", Icons.Default.Vibration),
-                        Triple(MissionType.MEMORY_MATRIX, "Memory Matrix", Icons.Default.Psychology),
-                        Triple(MissionType.TYPING, "Typing Quote", Icons.Default.Keyboard),
-                        Triple(MissionType.STEPS, "Walk Steps Mission", Icons.AutoMirrored.Filled.DirectionsWalk),
-                        Triple(MissionType.SQUAT, "Squat Exercise Mission", Icons.Default.FitnessCenter),
-                        Triple(MissionType.NONE, "Normal Dismiss", Icons.Default.NotificationsActive)
-                    )
-
-                    fun selectMission(type: MissionType) {
-                        selectedMission = type
-                        if (type == MissionType.STEPS &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    Text("Repeat", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextWhite)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val allDays = listOf(1, 2, 3, 4, 5, 6, 7)
+                        val weekdays = listOf(2, 3, 4, 5, 6)
+                        QuickPresetText("Daily", selectedDays.sorted() == allDays) {
+                            selectedDays = if (selectedDays.sorted() == allDays) emptyList() else allDays
+                        }
+                        QuickPresetText("Weekdays", selectedDays.sorted() == weekdays) {
+                            selectedDays = if (selectedDays.sorted() == weekdays) emptyList() else weekdays
                         }
                     }
+                }
 
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    dayLabels.forEachIndexed { index, labelText ->
+                        val dayNum = index + 1
+                        val isSelected = selectedDays.contains(dayNum)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) AlarmyRed else AlarmySurfaceElevated)
+                                .bouncyClickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedDays = if (isSelected) {
+                                        selectedDays.filter { it != dayNum }
+                                    } else {
+                                        selectedDays + dayNum
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = labelText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) TextWhite else TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Mission Card (Alarmy Horizontal Tiles)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alarmyCard(shape = RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Mission", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextWhite)
+                    Text(
+                        text = selectedMission.displayName,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selectedMission == MissionType.NONE) TextMuted else AlarmyRed
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                val missionOptions = listOf(
+                    Triple(MissionType.NONE, "Off", Icons.Default.NotificationsActive),
+                    Triple(MissionType.MATH, "Math", Icons.Default.Calculate),
+                    Triple(MissionType.SHAKE, "Shake", Icons.Default.Vibration),
+                    Triple(MissionType.MEMORY_MATRIX, "Memory", Icons.Default.GridView),
+                    Triple(MissionType.TYPING, "Typing", Icons.Default.Keyboard),
+                    Triple(MissionType.STEPS, "Walk", Icons.AutoMirrored.Filled.DirectionsWalk),
+                    Triple(MissionType.SQUAT, "Squat", Icons.Default.FitnessCenter)
+                )
+
+                fun selectMission(type: MissionType) {
+                    selectedMission = type
+                    if (type == MissionType.STEPS &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        activityPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     missionOptions.forEach { (type, title, iconVector) ->
                         val isSelected = selectedMission == type
+                        Column(
+                            modifier = Modifier
+                                .width(72.dp)
+                                .height(72.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) AlarmyRedSoft else AlarmySurfaceElevated)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) AlarmyRed else Color.Transparent,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { selectMission(type) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = title,
+                                tint = if (isSelected) AlarmyRed else TextSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = title,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) TextWhite else TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (selectedMission != MissionType.NONE) {
+                    HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
+                }
+
+                when (selectedMission) {
+                    MissionType.MATH -> {
+                        Text("Difficulty", fontSize = 12.sp, color = TextSecondary)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectMission(type) }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = iconVector,
-                                    contentDescription = null,
-                                    tint = if (isSelected) VividCyan else TextMuted,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = title,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) VividCyan else TextWhite
-                                )
+                            listOf(1 to "V.Easy", 2 to "Easy", 3 to "Normal", 4 to "Hard", 5 to "V.Hard").forEach { (lvl, name) ->
+                                AlarmyChip(name, mathDifficulty == lvl) { mathDifficulty = lvl }
                             }
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = { selectMission(type) },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = VividCyan,
-                                    unselectedColor = TextMuted
-                                )
-                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Problems: $mathCount", fontSize = 12.sp, color = TextSecondary)
+                        Slider(
+                            value = mathCount.toFloat(),
+                            onValueChange = { mathCount = it.toInt() },
+                            valueRange = 1f..20f,
+                            steps = 18,
+                            colors = SliderDefaults.colors(thumbColor = AlarmyRed, activeTrackColor = AlarmyRed, inactiveTrackColor = AlarmySurfaceElevated)
+                        )
+                    }
+
+                    MissionType.SHAKE -> {
+                        Text("Sensitivity", fontSize = 12.sp, color = TextSecondary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(1 to "Low", 2 to "Medium", 3 to "High").forEach { (lvl, name) ->
+                                AlarmyChip(name, shakeSensitivity == lvl) { shakeSensitivity = lvl }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Shakes: $targetShakes", fontSize = 12.sp, color = TextSecondary)
+                        Slider(
+                            value = targetShakes.toFloat(),
+                            onValueChange = { targetShakes = it.toInt() },
+                            valueRange = 5f..100f,
+                            steps = 18,
+                            colors = SliderDefaults.colors(thumbColor = AlarmyRed, activeTrackColor = AlarmyRed, inactiveTrackColor = AlarmySurfaceElevated)
+                        )
+                    }
+
+                    MissionType.MEMORY_MATRIX -> {
+                        Text("Grid Size", fontSize = 12.sp, color = TextSecondary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(3 to "3×3", 4 to "4×4", 5 to "5×5").forEach { (dim, name) ->
+                                AlarmyChip(name, memoryGridSize == dim) { memoryGridSize = dim }
+                            }
                         }
                     }
 
-                    HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 10.dp))
-
-                    when (selectedMission) {
-                        MissionType.MATH -> {
-                            Text("Math Difficulty:", fontSize = 12.sp, color = TextMuted)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(1 to "V.Easy", 2 to "Easy", 3 to "Normal", 4 to "Hard", 5 to "V.Hard").forEach { (lvl, name) ->
-                                    FilterChip(
-                                        selected = mathDifficulty == lvl,
-                                        onClick = { mathDifficulty = lvl },
-                                        label = { Text(name, fontSize = 10.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ElectricBlue,
-                                            selectedLabelColor = TextWhite,
-                                            containerColor = CardBackground,
-                                            labelColor = TextMuted
-                                        )
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("Number of Problems: $mathCount", fontSize = 12.sp, color = TextMuted)
-                            Slider(
-                                value = mathCount.toFloat(),
-                                onValueChange = { mathCount = it.toInt() },
-                                valueRange = 1f..20f,
-                                steps = 18,
-                                colors = SliderDefaults.colors(thumbColor = VividCyan, activeTrackColor = ElectricBlue)
-                            )
-                        }
-
-                        MissionType.SHAKE -> {
-                            Text("Shake Sensitivity:", fontSize = 12.sp, color = TextMuted)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(1 to "Low (Firm)", 2 to "Medium", 3 to "High (Sensitive)").forEach { (lvl, name) ->
-                                    FilterChip(
-                                        selected = shakeSensitivity == lvl,
-                                        onClick = { shakeSensitivity = lvl },
-                                        label = { Text(name, fontSize = 11.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ElectricBlue,
-                                            selectedLabelColor = TextWhite,
-                                            containerColor = CardBackground,
-                                            labelColor = TextMuted
-                                        )
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("Target Shakes: $targetShakes", fontSize = 12.sp, color = TextMuted)
-                            Slider(
-                                value = targetShakes.toFloat(),
-                                onValueChange = { targetShakes = it.toInt() },
-                                valueRange = 5f..100f,
-                                steps = 18,
-                                colors = SliderDefaults.colors(thumbColor = VividCyan, activeTrackColor = ElectricBlue)
-                            )
-                        }
-
-                        MissionType.MEMORY_MATRIX -> {
-                            Text("Grid Size:", fontSize = 12.sp, color = TextMuted)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(3 to "3x3 (Easy)", 4 to "4x4 (Normal)", 5 to "5x5 (Master)").forEach { (dim, name) ->
-                                    FilterChip(
-                                        selected = memoryGridSize == dim,
-                                        onClick = { memoryGridSize = dim },
-                                        label = { Text(name, fontSize = 11.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ElectricBlue,
-                                            selectedLabelColor = TextWhite,
-                                            containerColor = CardBackground,
-                                            labelColor = TextMuted
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        MissionType.TYPING -> {
-                            Text("Affirmation Quote:", fontSize = 12.sp, color = TextMuted)
-                            OutlinedTextField(
-                                value = typingQuote,
-                                onValueChange = { typingQuote = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = TextWhite,
-                                    unfocusedTextColor = TextWhite,
-                                    focusedBorderColor = ElectricBlue,
-                                    unfocusedBorderColor = CardBackground
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-
-                        MissionType.STEPS -> {
-                            Text("Target Steps (Cadence Validated): $stepCount", fontSize = 12.sp, color = TextMuted)
-                            Slider(
-                                value = stepCount.toFloat(),
-                                onValueChange = { stepCount = it.toInt() },
-                                valueRange = 5f..100f,
-                                steps = 18,
-                                colors = SliderDefaults.colors(thumbColor = VividCyan, activeTrackColor = ElectricBlue)
-                            )
-                        }
-
-                        MissionType.SQUAT -> {
-                            Text("Target Squats (800ms Cooldown): $squatCount", fontSize = 12.sp, color = TextMuted)
-                            Slider(
-                                value = squatCount.toFloat(),
-                                onValueChange = { squatCount = it.toInt() },
-                                valueRange = 5f..50f,
-                                steps = 44,
-                                colors = SliderDefaults.colors(thumbColor = VividCyan, activeTrackColor = ElectricBlue)
-                            )
-                        }
-
-                        MissionType.NONE -> {
-                            Text("Alarm stops with a single dismiss tap.", fontSize = 12.sp, color = TextMuted)
-                        }
+                    MissionType.TYPING -> {
+                        Text("Phrase to type", fontSize = 12.sp, color = TextSecondary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = typingQuote,
+                            onValueChange = { typingQuote = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextWhite,
+                                unfocusedTextColor = TextWhite,
+                                focusedBorderColor = AlarmyRed,
+                                unfocusedBorderColor = AlarmyDivider,
+                                focusedContainerColor = AlarmyBackground,
+                                unfocusedContainerColor = AlarmyBackground
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
                     }
+
+                    MissionType.STEPS -> {
+                        Text("Target Steps: $stepCount", fontSize = 12.sp, color = TextSecondary)
+                        Slider(
+                            value = stepCount.toFloat(),
+                            onValueChange = { stepCount = it.toInt() },
+                            valueRange = 5f..100f,
+                            steps = 18,
+                            colors = SliderDefaults.colors(thumbColor = AlarmyRed, activeTrackColor = AlarmyRed, inactiveTrackColor = AlarmySurfaceElevated)
+                        )
+                    }
+
+                    MissionType.SQUAT -> {
+                        Text("Target Squats: $squatCount", fontSize = 12.sp, color = TextSecondary)
+                        Slider(
+                            value = squatCount.toFloat(),
+                            onValueChange = { squatCount = it.toInt() },
+                            valueRange = 5f..50f,
+                            steps = 44,
+                            colors = SliderDefaults.colors(thumbColor = AlarmyRed, activeTrackColor = AlarmyRed, inactiveTrackColor = AlarmySurfaceElevated)
+                        )
+                    }
+
+                    MissionType.NONE -> Unit
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 4. Sound & Volume Controls
-            Text(
-                text = "Sound & Volume",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = VividCyan,
-                modifier = Modifier.align(Alignment.Start)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(
+            // 4. Sound & Volume Card (Alarmy style)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassCard(shape = RoundedCornerShape(18.dp)),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                    .alarmyCard(shape = RoundedCornerShape(16.dp))
+                    .padding(16.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clickable {
-                                    stopSoundPreview()
-                                    showSoundSheet = true
-                                }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = VividCyan)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("Ringtone", fontSize = 14.sp, color = TextWhite)
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // Quick Play / Stop test button
-                            IconButton(
-                                onClick = {
-                                    if (isSoundPreviewing) {
-                                        stopSoundPreview()
-                                    } else {
-                                        val resId = context.resources.getIdentifier(soundName, "raw", context.packageName)
-                                        if (resId != 0) {
-                                            runCatching {
-                                                val player = MediaPlayer.create(context, resId)
-                                                player?.setVolume(volume, volume)
-                                                player?.isLooping = true
-                                                player?.start()
-                                                soundPlayer = player
-                                                isSoundPreviewing = player != null
-                                            }
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSoundPreviewing) VividCyan else CardBackground)
-                            ) {
-                                Icon(
-                                    imageVector = if (isSoundPreviewing) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                    contentDescription = "Test Sound",
-                                    tint = if (isSoundPreviewing) PitchBlack else VividCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Surface(
-                                color = PrimaryBlue.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable {
-                                    stopSoundPreview()
-                                    showSoundSheet = true
-                                }
-                            ) {
-                                val displaySound = soundName.replace("_", " ").replaceFirstChar {
-                                    if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
-                                }
-                                Text(
-                                    text = displaySound,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = VividCyan,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 10.dp))
-
-                    Text("Alarm Volume: ${(volume * 100).toInt()}%", fontSize = 12.sp, color = TextMuted)
+                // Inline Volume Slider + Vibrate toggle button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Slider(
                         value = volume,
                         onValueChange = {
@@ -730,331 +573,270 @@ fun AlarmEditorScreen(
                             }
                         },
                         valueRange = 0.1f..1.0f,
-                        colors = SliderDefaults.colors(thumbColor = VividCyan, activeTrackColor = ElectricBlue)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        colors = SliderDefaults.colors(
+                            thumbColor = AlarmyRed,
+                            activeTrackColor = AlarmyRed,
+                            inactiveTrackColor = AlarmySurfaceElevated
+                        )
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (isVibrate) AlarmyRedSoft else AlarmySurfaceElevated)
+                            .clickable { isVibrate = !isVibrate },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("Loud Effect / Boost", fontSize = 13.sp, color = TextWhite)
-                        Switch(
-                            checked = isLoudBoost,
-                            onCheckedChange = { isLoudBoost = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = TextWhite,
-                                checkedTrackColor = ElectricBlue,
-                                uncheckedThumbColor = TextMuted,
-                                uncheckedTrackColor = CardBackground
-                            )
+                        Icon(
+                            imageVector = Icons.Default.Vibration,
+                            contentDescription = "Toggle vibration",
+                            tint = if (isVibrate) AlarmyRed else TextMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Gentle Wake-Up (Gradual Fade-In):", fontSize = 12.sp, color = TextMuted)
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 10.dp))
+
+                // Tappable Sound Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            stopSoundPreview()
+                            showSoundSheet = true
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Sound", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
+                        Text(
+                            text = resolvedSoundName,
+                            fontSize = 12.sp,
+                            color = AlarmyRed,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                if (isSoundPreviewing) {
+                                    stopSoundPreview()
+                                } else {
+                                    val player = SoundCatalog.createPreparedMediaPlayer(
+                                        context = context,
+                                        soundId = soundName,
+                                        repository = repository,
+                                        useAlarmUsage = false,
+                                        isLooping = true
+                                    )
+                                    if (player != null) {
+                                        runCatching {
+                                            player.setVolume(volume, volume)
+                                            player.start()
+                                            soundPlayer = player
+                                            isSoundPreviewing = true
+                                        }.onFailure {
+                                            runCatching { player.release() }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (isSoundPreviewing) AlarmyRed else AlarmySurfaceElevated)
+                        ) {
+                            Icon(
+                                imageVector = if (isSoundPreviewing) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                contentDescription = "Preview sound",
+                                tint = TextWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = TextMuted
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
+
+                EditorSwitchRow(
+                    title = "Extra Loud Boost",
+                    checked = isLoudBoost,
+                    onCheckedChange = { isLoudBoost = it }
+                )
+
+                EditorSwitchRow(
+                    title = "Mute While Solving Mission",
+                    checked = muteDuringMission,
+                    onCheckedChange = { muteDuringMission = it }
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("Gentle Wake-Up", fontSize = 12.sp, color = TextSecondary)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "Off", 1 to "1 min", 2 to "2 min", 5 to "5 min").forEach { (mins, name) ->
+                        AlarmyChip(name, gentleWakeMinutes == mins) { gentleWakeMinutes = mins }
+                    }
+                }
+            }
+
+            // 5. Snooze Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alarmyCard(shape = RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            ) {
+                EditorSwitchRow(
+                    title = "Snooze",
+                    checked = isSnoozeEnabled,
+                    onCheckedChange = { isSnoozeEnabled = it }
+                )
+                if (isSnoozeEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Interval", fontSize = 12.sp, color = TextSecondary)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
                             .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(0 to "Off", 1 to "1 min", 2 to "2 min", 5 to "5 min").forEach { (mins, name) ->
-                            FilterChip(
-                                selected = gentleWakeMinutes == mins,
-                                onClick = { gentleWakeMinutes = mins },
-                                label = { Text(name, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricBlue,
-                                    selectedLabelColor = TextWhite,
-                                    containerColor = CardBackground,
-                                    labelColor = TextMuted
-                                )
-                            )
+                        listOf(1, 3, 5, 10, 15).forEach { interval ->
+                            AlarmyChip("${interval}m", snoozeInterval == interval) { snoozeInterval = interval }
                         }
                     }
-
-                    HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 10.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Max count", fontSize = 12.sp, color = TextSecondary)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Vibration, contentDescription = null, tint = VividCyan, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Vibration", fontSize = 13.sp, color = TextWhite)
-                        }
-                        Switch(
-                            checked = isVibrate,
-                            onCheckedChange = { isVibrate = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = TextWhite,
-                                checkedTrackColor = ElectricBlue,
-                                uncheckedThumbColor = TextMuted,
-                                uncheckedTrackColor = CardBackground
-                            )
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 5. Snooze Settings Card
-            Text(
-                text = "Snooze Settings",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = VividCyan,
-                modifier = Modifier.align(Alignment.Start)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassCard(shape = RoundedCornerShape(18.dp)),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Enable Snooze", fontSize = 14.sp, color = TextWhite)
-                        Switch(
-                            checked = isSnoozeEnabled,
-                            onCheckedChange = { isSnoozeEnabled = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = TextWhite,
-                                checkedTrackColor = ElectricBlue,
-                                uncheckedThumbColor = TextMuted,
-                                uncheckedTrackColor = CardBackground
-                            )
-                        )
-                    }
-
-                    if (isSnoozeEnabled) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Snooze Interval:", fontSize = 12.sp, color = TextMuted)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(1, 3, 5, 10, 15).forEach { interval ->
-                                FilterChip(
-                                    selected = snoozeInterval == interval,
-                                    onClick = { snoozeInterval = interval },
-                                    label = { Text("${interval}m", fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ElectricBlue,
-                                        selectedLabelColor = TextWhite,
-                                        containerColor = CardBackground,
-                                        labelColor = TextMuted
-                                    )
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Max Snooze Count:", fontSize = 12.sp, color = TextMuted)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(1 to "1x", 2 to "2x", 3 to "3x", 5 to "5x", 999 to "Unlimited").forEach { (cnt, title) ->
-                                FilterChip(
-                                    selected = maxSnoozeCount == cnt,
-                                    onClick = { maxSnoozeCount = cnt },
-                                    label = { Text(title, fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ElectricBlue,
-                                        selectedLabelColor = TextWhite,
-                                        containerColor = CardBackground,
-                                        labelColor = TextMuted
-                                    )
-                                )
-                            }
+                        listOf(1 to "1×", 2 to "2×", 3 to "3×", 5 to "5×", 999 to "∞").forEach { (cnt, title) ->
+                            AlarmyChip(title, maxSnoozeCount == cnt) { maxSnoozeCount = cnt }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 6. Wake Up Check Feature
-            Text(
-                text = "Wake Up Check Feature",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = VividCyan,
-                modifier = Modifier.align(Alignment.Start)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Card(
+            // 6. Wake-Up Check Card
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassCard(shape = RoundedCornerShape(18.dp)),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                    .alarmyCard(shape = RoundedCornerShape(16.dp))
+                    .padding(16.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                EditorSwitchRow(
+                    title = "Wake-Up Check",
+                    subtitle = "Confirm you're still awake after X minutes",
+                    checked = isWakeUpCheckEnabled,
+                    onCheckedChange = { isWakeUpCheckEnabled = it }
+                )
+                if (isWakeUpCheckEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(1, 3, 5, 10, 15, 20, 30).forEach { mins ->
+                            AlarmyChip("${mins}m", wakeUpCheckMinutes == mins) { wakeUpCheckMinutes = mins }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Follow-Up Wake-Up Check", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
-                            Text(
-                                "Checks if you fell back asleep after X minutes; requires confirmation within 100s",
-                                fontSize = 11.sp,
-                                color = TextMuted
-                            )
-                        }
-                        Switch(
-                            checked = isWakeUpCheckEnabled,
-                            onCheckedChange = { isWakeUpCheckEnabled = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = TextWhite,
-                                checkedTrackColor = ElectricBlue,
-                                uncheckedThumbColor = TextMuted,
-                                uncheckedTrackColor = CardBackground
-                            )
-                        )
-                    }
-
-                    if (isWakeUpCheckEnabled) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Quick Intervals:", fontSize = 12.sp, color = TextMuted)
+                        Text("Custom (1–30 min)", fontSize = 12.sp, color = TextSecondary)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(1, 3, 5, 10, 15, 20, 30).forEach { mins ->
-                                FilterChip(
-                                    selected = wakeUpCheckMinutes == mins,
-                                    onClick = { wakeUpCheckMinutes = mins },
-                                    label = { Text("${mins}m", fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ElectricBlue,
-                                        selectedLabelColor = TextWhite,
-                                        containerColor = CardBackground,
-                                        labelColor = TextMuted
-                                    )
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Fine Stepper (1 - 30 min):",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextWhite
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            IconButton(
+                                onClick = { if (wakeUpCheckMinutes > 1) wakeUpCheckMinutes-- },
+                                enabled = wakeUpCheckMinutes > 1,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(AlarmySurfaceElevated, CircleShape)
                             ) {
-                                IconButton(
-                                    onClick = { if (wakeUpCheckMinutes > 1) wakeUpCheckMinutes-- },
-                                    enabled = wakeUpCheckMinutes > 1,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(CardBackground, CircleShape)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Remove,
-                                        contentDescription = "Decrease",
-                                        tint = if (wakeUpCheckMinutes > 1) VividCyan else TextMuted
-                                    )
-                                }
-                                Surface(
-                                    color = PrimaryBlue.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(
-                                        text = "$wakeUpCheckMinutes min",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = VividCyan,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { if (wakeUpCheckMinutes < 30) wakeUpCheckMinutes++ },
-                                    enabled = wakeUpCheckMinutes < 30,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(CardBackground, CircleShape)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Add,
-                                        contentDescription = "Increase",
-                                        tint = if (wakeUpCheckMinutes < 30) VividCyan else TextMuted
-                                    )
-                                }
+                                Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = if (wakeUpCheckMinutes > 1) TextWhite else TextMuted)
+                            }
+                            Text(
+                                text = "$wakeUpCheckMinutes min",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AlarmyRed
+                            )
+                            IconButton(
+                                onClick = { if (wakeUpCheckMinutes < 30) wakeUpCheckMinutes++ },
+                                enabled = wakeUpCheckMinutes < 30,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(AlarmySurfaceElevated, CircleShape)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Increase", tint = if (wakeUpCheckMinutes < 30) TextWhite else TextMuted)
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 7. Alarm Label (Stabilized singleLine, zero invasive haptics)
+            // 7. Label Input
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
                 singleLine = true,
                 maxLines = 1,
-                label = { Text("Alarm Label (e.g. Work, Workout)", color = TextMuted) },
+                placeholder = { Text("Label (e.g. Work, Fajr, Gym)", color = TextMuted) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = TextWhite,
                     unfocusedTextColor = TextWhite,
-                    focusedBorderColor = ElectricBlue,
-                    unfocusedBorderColor = CardBackground
+                    focusedBorderColor = AlarmyRed,
+                    unfocusedBorderColor = AlarmyDivider,
+                    focusedContainerColor = AlarmyCard,
+                    unfocusedContainerColor = AlarmyCard
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Delete Button (if editing existing alarm)
+            // 8. Delete text button (when editing)
             if (initialAlarm != null && onDelete != null) {
-                Spacer(modifier = Modifier.height(20.dp))
-                Button(
+                TextButton(
                     onClick = { showDeleteConfirm = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed.copy(alpha = 0.2f)),
-                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, tint = DangerRed)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Delete Alarm", color = DangerRed, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = DangerRed, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Delete Alarm", color = DangerRed, fontWeight = FontWeight.SemiBold)
                 }
             }
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         if (showSoundSheet) {
@@ -1072,7 +854,7 @@ fun AlarmEditorScreen(
             AlertDialog(
                 onDismissRequest = { showDeleteConfirm = false },
                 title = { Text("Delete Alarm", color = TextWhite) },
-                text = { Text("Are you sure you want to delete this alarm?", color = TextMuted) },
+                text = { Text("Are you sure you want to delete this alarm?", color = TextSecondary) },
                 confirmButton = {
                     TextButton(onClick = {
                         showDeleteConfirm = false
@@ -1086,9 +868,96 @@ fun AlarmEditorScreen(
                         Text("Cancel", color = TextWhite)
                     }
                 },
-                containerColor = Color.Transparent,
-                modifier = Modifier.glassDialog(shape = RoundedCornerShape(24.dp))
+                containerColor = AlarmyCard
             )
         }
+    }
+}
+
+@Composable
+private fun QuickPresetText(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) AlarmyRedSoft else AlarmySurfaceElevated,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) AlarmyRed else TextSecondary,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun AlarmyChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = AlarmyRed,
+            selectedLabelColor = TextWhite,
+            containerColor = AlarmySurfaceElevated,
+            labelColor = TextSecondary
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = Color.Transparent,
+            selectedBorderColor = AlarmyRed
+        )
+    )
+}
+
+@Composable
+private fun EditorSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
+            if (subtitle != null) {
+                Text(subtitle, fontSize = 11.sp, color = TextMuted)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = TextWhite,
+                checkedTrackColor = AlarmyRed,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = AlarmySurfaceElevated,
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
     }
 }

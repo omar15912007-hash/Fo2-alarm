@@ -4,11 +4,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,12 +30,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.AlarmRepository
+import com.fajralarm.app.data.MissionType
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
 import com.fajralarm.app.receiver.WakeUpCheckReceiver
 import com.fajralarm.app.service.AlarmService
@@ -45,12 +53,15 @@ import com.fajralarm.app.updater.GlassmorphicUpdateDialog
 import com.fajralarm.app.updater.UpdateManifest
 import com.fajralarm.app.updater.UpdateState
 import com.google.gson.Gson
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.*
 
 enum class MainTab(val title: String, val icon: ImageVector) {
-    ALARMS("Alarms", Icons.Default.AccessTime),
-    MISSIONS("Missions", Icons.Default.Extension),
-    HISTORY("History", Icons.Default.BarChart),
-    SETTINGS("Settings", Icons.Default.Settings)
+    ALARMS("Alarm", Icons.Default.Alarm),
+    MISSIONS("Mission", Icons.Default.Extension),
+    HISTORY("Morning", Icons.Default.WbSunny),
+    SETTINGS("Setting", Icons.Default.Settings)
 }
 
 private sealed class AppScreenState {
@@ -71,7 +82,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Request notification permission for background alarms on Android 13+ (API 33+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
@@ -83,8 +93,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             FajrAlarmTheme {
                 var alarms by remember { mutableStateOf(repository.getAllAlarms()) }
+                var currentTab by remember { mutableStateOf(MainTab.ALARMS) }
+                var activeScreen by remember { mutableStateOf<AppScreenState>(AppScreenState.Main) }
+                var startupUpdateManifest by remember { mutableStateOf<UpdateManifest?>(null) }
+                var showOnboarding by remember { mutableStateOf(!repository.hasCompletedOnboarding()) }
 
-                // Automatically refresh alarms when app resumes from background or ringing screen
                 DisposableEffect(Unit) {
                     onAppResume = {
                         alarms = repository.getAllAlarms()
@@ -93,12 +106,7 @@ class MainActivity : ComponentActivity() {
                         onAppResume = null
                     }
                 }
-                var currentTab by remember { mutableStateOf(MainTab.ALARMS) }
-                var activeScreen by remember { mutableStateOf<AppScreenState>(AppScreenState.Main) }
-                var startupUpdateManifest by remember { mutableStateOf<UpdateManifest?>(null) }
-                var showOnboarding by remember { mutableStateOf(!repository.hasCompletedOnboarding()) }
 
-                // Non-intrusive OTA update check on app launch
                 LaunchedEffect(Unit) {
                     val updateResult = AppUpdateManager.checkUpdate()
                     if (updateResult is UpdateState.UpdateAvailable) {
@@ -106,14 +114,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Fluid AnimatedContent Screen Switching with Spring Physics
                 AnimatedContent(
                     targetState = activeScreen,
                     transitionSpec = {
                         if (targetState is AppScreenState.Main) {
                             (slideInVertically(
                                 animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
-                                initialOffsetY = { -it / 4 }
+                                initialOffsetY = { -it / 5 }
                             ) + fadeIn()).togetherWith(
                                 slideOutVertically(
                                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
@@ -122,12 +129,12 @@ class MainActivity : ComponentActivity() {
                             )
                         } else {
                             (slideInVertically(
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
                                 initialOffsetY = { it }
                             ) + fadeIn()).togetherWith(
                                 slideOutVertically(
                                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
-                                    targetOffsetY = { -it / 4 }
+                                    targetOffsetY = { -it / 5 }
                                 ) + fadeOut()
                             )
                         }
@@ -139,10 +146,18 @@ class MainActivity : ComponentActivity() {
                             AlarmEditorScreen(
                                 onDismiss = { activeScreen = AppScreenState.Main },
                                 onSave = { newAlarm ->
-                                    val cleanAlarm = newAlarm.copy(currentSnoozeCount = 0)
+                                    val cleanAlarm = newAlarm.copy(
+                                        isEnabled = true,
+                                        currentSnoozeCount = 0
+                                    )
                                     repository.saveOrUpdateAlarm(cleanAlarm)
                                     AlarmScheduler.scheduleAlarm(this@MainActivity, cleanAlarm)
                                     alarms = repository.getAllAlarms()
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        formatCompactRemainingTime(cleanAlarm.hour, cleanAlarm.minute, cleanAlarm.daysOfWeek),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                     activeScreen = AppScreenState.Main
                                 }
                             )
@@ -153,15 +168,19 @@ class MainActivity : ComponentActivity() {
                                 initialAlarm = screenState.alarm,
                                 onDismiss = { activeScreen = AppScreenState.Main },
                                 onSave = { updated ->
-                                    val cleanAlarm = updated.copy(currentSnoozeCount = 0)
+                                    // Always enable and reschedule on Save (Alarmy behavior)
+                                    val cleanAlarm = updated.copy(
+                                        isEnabled = true,
+                                        currentSnoozeCount = 0
+                                    )
                                     repository.saveOrUpdateAlarm(cleanAlarm)
-                                    if (cleanAlarm.isEnabled) {
-                                        AlarmScheduler.scheduleAlarm(this@MainActivity, cleanAlarm)
-                                    } else {
-                                        AlarmScheduler.cancelAlarm(this@MainActivity, cleanAlarm.id)
-                                        WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, cleanAlarm.id)
-                                    }
+                                    AlarmScheduler.scheduleAlarm(this@MainActivity, cleanAlarm)
                                     alarms = repository.getAllAlarms()
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        formatCompactRemainingTime(cleanAlarm.hour, cleanAlarm.minute, cleanAlarm.daysOfWeek),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                     activeScreen = AppScreenState.Main
                                 },
                                 onDelete = {
@@ -176,72 +195,42 @@ class MainActivity : ComponentActivity() {
 
                         is AppScreenState.Main -> {
                             Scaffold(
-                                topBar = {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(DeepObsidian)
-                                            .statusBarsPadding()
-                                            .height(64.dp)
-                                            .padding(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            TwinBellAlarmClockLogo(
-                                                size = 38.dp,
-                                                isRinging = false
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column {
-                                                Text(
-                                                    text = "Fo2",
-                                                    fontSize = 22.sp,
-                                                    fontWeight = FontWeight.Black,
-                                                    color = TextWhite
-                                                )
-                                                Text(
-                                                    text = "Fo2 men el noom!",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = CyanGlow
+                                bottomBar = {
+                                    Column {
+                                        HorizontalDivider(color = Color(0xFF242733), thickness = 1.dp)
+                                        NavigationBar(
+                                            containerColor = AlarmyCardDisabled,
+                                            contentColor = TextWhite,
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            MainTab.entries.forEach { tab ->
+                                                val isSelected = currentTab == tab
+                                                NavigationBarItem(
+                                                    selected = isSelected,
+                                                    onClick = { currentTab = tab },
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = tab.icon,
+                                                            contentDescription = tab.title,
+                                                            tint = if (isSelected) AlarmyRed else TextMuted
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = tab.title,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                            color = if (isSelected) AlarmyRed else TextMuted,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    colors = NavigationBarItemDefaults.colors(
+                                                        indicatorColor = Color.Transparent
+                                                    )
                                                 )
                                             }
-                                        }
-                                    }
-                                },
-                                bottomBar = {
-                                    NavigationBar(
-                                        containerColor = GlassCardStart,
-                                        contentColor = TextWhite
-                                    ) {
-                                        MainTab.entries.forEach { tab ->
-                                            val isSelected = currentTab == tab
-                                            NavigationBarItem(
-                                                selected = isSelected,
-                                                onClick = { currentTab = tab },
-                                                icon = {
-                                                    Icon(
-                                                        imageVector = tab.icon,
-                                                        contentDescription = tab.title,
-                                                        tint = if (isSelected) CyanGlow else TextMuted
-                                                    )
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = tab.title,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (isSelected) CyanGlow else TextMuted,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                                    )
-                                                },
-                                                colors = NavigationBarItemDefaults.colors(
-                                                    indicatorColor = ElectricBlue.copy(alpha = 0.25f)
-                                                )
-                                            )
                                         }
                                     }
                                 },
@@ -251,36 +240,32 @@ class MainActivity : ComponentActivity() {
                                         FloatingActionButton(
                                             onClick = { activeScreen = AppScreenState.AddAlarm },
                                             interactionSource = fabInteraction,
-                                            containerColor = ElectricBlue,
+                                            containerColor = AlarmyRed,
                                             contentColor = TextWhite,
                                             shape = CircleShape,
-                                            modifier = Modifier.bouncyPress(fabInteraction)
+                                            modifier = Modifier
+                                                .size(58.dp)
+                                                .bouncyPress(fabInteraction)
                                         ) {
-                                            Icon(Icons.Default.Add, contentDescription = "Add Alarm")
+                                            Icon(
+                                                Icons.Default.Add,
+                                                contentDescription = "Add Alarm",
+                                                modifier = Modifier.size(28.dp)
+                                            )
                                         }
                                     }
                                 },
-                                containerColor = DeepObsidian
+                                containerColor = AlarmyBackground
                             ) { innerPadding ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(innerPadding)
                                 ) {
-                                    // Fluid Animated Tab Switching
                                     AnimatedContent(
                                         targetState = currentTab,
                                         transitionSpec = {
-                                            val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                                            (slideInHorizontally(
-                                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                                                initialOffsetX = { fullWidth -> direction * fullWidth }
-                                            ) + fadeIn()).togetherWith(
-                                                slideOutHorizontally(
-                                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
-                                                    targetOffsetX = { fullWidth -> -direction * fullWidth }
-                                                ) + fadeOut()
-                                            )
+                                            fadeIn().togetherWith(fadeOut())
                                         },
                                         label = "tabTransition"
                                     ) { tab ->
@@ -294,11 +279,30 @@ class MainActivity : ComponentActivity() {
                                                         repository.saveOrUpdateAlarm(updated)
                                                         if (isEnabled) {
                                                             AlarmScheduler.scheduleAlarm(this@MainActivity, updated)
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                formatCompactRemainingTime(updated.hour, updated.minute, updated.daysOfWeek),
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
                                                         } else {
                                                             AlarmScheduler.cancelAlarm(this@MainActivity, updated.id)
                                                             WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, updated.id)
                                                         }
                                                         alarms = repository.getAllAlarms()
+                                                    },
+                                                    onDuplicate = { alarm ->
+                                                        val copyAlarm = alarm.copy(
+                                                            id = UUID.randomUUID().toString(),
+                                                            currentSnoozeCount = 0,
+                                                            isEnabled = true
+                                                        )
+                                                        repository.saveOrUpdateAlarm(copyAlarm)
+                                                        AlarmScheduler.scheduleAlarm(this@MainActivity, copyAlarm)
+                                                        alarms = repository.getAllAlarms()
+                                                        Toast.makeText(this@MainActivity, "Alarm duplicated", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onPreview = { alarm ->
+                                                        testAlarmNow(alarm)
                                                     },
                                                     onDelete = { alarm ->
                                                         AlarmScheduler.cancelAlarm(this@MainActivity, alarm.id)
@@ -306,8 +310,7 @@ class MainActivity : ComponentActivity() {
                                                         repository.deleteAlarm(alarm.id)
                                                         alarms = repository.getAllAlarms()
                                                     },
-                                                    onCreateAlarm = { activeScreen = AppScreenState.AddAlarm },
-                                                    onTest = { testAlarmNow(alarms.firstOrNull()) }
+                                                    onCreateAlarm = { activeScreen = AppScreenState.AddAlarm }
                                                 )
                                             }
 
@@ -333,7 +336,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // First-Time User Experience (FTUX) Onboarding Dialog
                 if (showOnboarding) {
                     FirstTimeOnboardingDialog(
                         onComplete = {
@@ -343,7 +345,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Glassmorphic OTA Update Dialog on Startup if available
                 startupUpdateManifest?.let { manifest ->
                     GlassmorphicUpdateDialog(
                         manifest = manifest,
@@ -355,11 +356,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun testAlarmNow(alarm: AlarmModel?) {
-        val target = alarm ?: AlarmModel(hour = 7, minute = 0, label = "Shield Test")
+        val target = alarm ?: AlarmModel(hour = 7, minute = 0, label = "Alarm Preview")
         val targetJson = Gson().toJson(target)
         val serviceIntent = Intent(this, AlarmService::class.java).apply {
             putExtra("EXTRA_ALARM_ID", target.id)
-            putExtra("EXTRA_SOUND_RES", target.soundResName)
+            putExtra("EXTRA_SOUND_RES", SoundCatalog.sanitizeSoundId(target.soundResName))
             putExtra("EXTRA_LABEL", target.label)
             putExtra("EXTRA_GENTLE_MINUTES", target.gentleWakeUpMinutes)
             putExtra("EXTRA_VIBRATE", target.isVibrate)
@@ -386,131 +387,118 @@ fun AlarmsTabContent(
     alarms: List<AlarmModel>,
     onAlarmClick: (AlarmModel) -> Unit,
     onToggle: (AlarmModel, Boolean) -> Unit,
+    onDuplicate: (AlarmModel) -> Unit,
+    onPreview: (AlarmModel) -> Unit,
     onDelete: (AlarmModel) -> Unit,
-    onCreateAlarm: () -> Unit = {},
-    onTest: (() -> Unit)? = null
+    onCreateAlarm: () -> Unit = {}
 ) {
+    // Live 15-second ticker so countdown updates automatically
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+
+    val earliestAlarm = remember(alarms, nowMillis) {
+        alarms
+            .filter { it.isEnabled }
+            .minByOrNull { AlarmScheduler.computeNextTriggerMillis(it.hour, it.minute, it.daysOfWeek, nowMillis) }
+    }
+
+    val heroTitle = remember(earliestAlarm, nowMillis) {
+        if (earliestAlarm != null) {
+            formatCompactRemainingTime(earliestAlarm.hour, earliestAlarm.minute, earliestAlarm.daysOfWeek, nowMillis)
+        } else {
+            "All alarms are off"
+        }
+    }
+
+    val heroSubtitle = remember(earliestAlarm, nowMillis) {
+        if (earliestAlarm != null) {
+            val triggerMillis = AlarmScheduler.computeNextTriggerMillis(
+                earliestAlarm.hour,
+                earliestAlarm.minute,
+                earliestAlarm.daysOfWeek,
+                nowMillis
+            )
+            formatNextAlarmDateTime(triggerMillis, nowMillis)
+        } else {
+            "Tap + to add an alarm"
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
-        // Next Alarm Dynamic Banner (picks actual earliest upcoming alarm)
-        val nowMillis = System.currentTimeMillis()
-        val earliestAlarm = alarms
-            .filter { it.isEnabled }
-            .minByOrNull { AlarmScheduler.computeNextTriggerMillis(it.hour, it.minute, it.daysOfWeek, nowMillis) }
-        val nextAlarmText = if (earliestAlarm != null) {
-            formatAlarmRemainingTime(earliestAlarm.hour, earliestAlarm.minute, earliestAlarm.daysOfWeek)
-        } else {
-            "No active alarms scheduled"
-        }
-
-        Box(
+        // Alarmy Signature Top Hero Header
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp)
-                .glassCard(shape = RoundedCornerShape(16.dp))
+                .padding(top = 18.dp, bottom = 18.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AccessTime,
-                    contentDescription = null,
-                    tint = CyanGlow,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Next Alarm",
-                        fontSize = 11.sp,
-                        color = TextMuted
-                    )
-                    Text(
-                        text = nextAlarmText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CyanGlow
-                    )
-                }
-            }
+            Text(
+                text = heroTitle,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (earliestAlarm != null) TextWhite else TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = heroSubtitle,
+                fontSize = 13.sp,
+                color = TextMuted
+            )
         }
 
-        Text(
-            text = "Scheduled Alarms (${alarms.size})",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = SoftBlue,
-            modifier = Modifier.padding(vertical = 6.dp)
-        )
-
         if (alarms.isEmpty()) {
-            // Interactive Empty State Container
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(vertical = 24.dp),
+                    .padding(bottom = 80.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassCard(shape = RoundedCornerShape(24.dp)),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    Icon(
+                        imageVector = Icons.Default.Alarm,
+                        contentDescription = null,
+                        tint = TextMuted.copy(alpha = 0.6f),
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "No alarms yet",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextWhite
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Create your first alarm with a wake-up mission.",
+                        fontSize = 13.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = onCreateAlarm,
+                        colors = ButtonDefaults.buttonColors(containerColor = AlarmyRed),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                     ) {
-                        TwinBellAlarmClockLogo(
-                            size = 80.dp,
-                            isRinging = false
-                        )
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Text(
-                            text = "No active alarms scheduled",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextWhite,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Set a wake-up mission to stay disciplined tomorrow morning.",
-                            fontSize = 13.sp,
-                            color = TextMuted,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            lineHeight = 18.sp
-                        )
-                        Spacer(modifier = Modifier.height(22.dp))
-                        val createInteraction = remember { MutableInteractionSource() }
-                        Button(
-                            onClick = onCreateAlarm,
-                            interactionSource = createInteraction,
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth(0.75f)
-                                .height(48.dp)
-                                .bouncyPress(createInteraction)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = TextWhite, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Create Alarm",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextWhite
-                            )
-                        }
+                        Icon(Icons.Default.Add, contentDescription = null, tint = TextWhite, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add Alarm", color = TextWhite, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -525,6 +513,8 @@ fun AlarmsTabContent(
                         alarm = alarm,
                         onClick = { onAlarmClick(alarm) },
                         onToggle = { isChecked -> onToggle(alarm, isChecked) },
+                        onPreview = { onPreview(alarm) },
+                        onDuplicate = { onDuplicate(alarm) },
                         onDelete = { onDelete(alarm) }
                     )
                 }
@@ -538,8 +528,12 @@ fun AlarmItemCard(
     alarm: AlarmModel,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
+    onPreview: () -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     val isPm = alarm.hour >= 12
     val hour12 = when {
         alarm.hour == 0 -> 12
@@ -547,141 +541,246 @@ fun AlarmItemCard(
         else -> alarm.hour
     }
     val amPmString = if (isPm) "PM" else "AM"
-    val dayLabels = listOf("S", "M", "T", "W", "T", "F", "S")
+    val repeatSummary = remember(alarm.daysOfWeek) { formatRepeatSummary(alarm.daysOfWeek) }
+    val headerText = if (alarm.label.isNotBlank()) "$repeatSummary · ${alarm.label}" else repeatSummary
+    val missionSummary = remember(alarm) { formatMissionSummary(alarm) }
+    val missionIcon = remember(alarm.missionType) { missionIconFor(alarm.missionType) }
+    val isCustomSound = SoundCatalog.isCustomSound(alarm.soundResName)
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .glassCard(
-                shape = RoundedCornerShape(20.dp),
-                borderGradient = if (alarm.isEnabled) {
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.12f),
-                            ElectricBlue.copy(alpha = 0.45f)
-                        )
-                    )
-                } else GlassBorderGradient
-            )
-            .bouncyClickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+            .alarmyCard(shape = RoundedCornerShape(16.dp), isActive = alarm.isEnabled)
+            .bouncyClickable(pressedScale = 0.985f) { onClick() }
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)
         ) {
-            Column {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = String.format("%02d:%02d", hour12, alarm.minute),
-                        fontSize = 38.sp,
-                        fontWeight = FontWeight.Black,
-                        color = if (alarm.isEnabled) TextWhite else TextMuted
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = amPmString,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (alarm.isEnabled) CyanGlow else TextMuted,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
+            // Top Row: Repeat · Label + 3-dot Menu
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = headerText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (alarm.isEnabled) TextSecondary else TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = alarm.label,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (alarm.isEnabled) TextWhite else TextMuted
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        color = if (alarm.isEnabled) ElectricBlue.copy(alpha = 0.25f) else CardBackground,
-                        shape = RoundedCornerShape(8.dp),
-                        border = if (alarm.isEnabled) androidx.compose.foundation.BorderStroke(1.dp, CyanGlow.copy(alpha = 0.35f)) else null
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(32.dp)
                     ) {
-                        Text(
-                            text = alarm.missionType.displayName,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (alarm.isEnabled) CyanGlow else TextWhite,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Alarm options",
+                            tint = TextMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Active days pills row (S M T W T F S)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    dayLabels.forEachIndexed { idx, dayName ->
-                        val dayNum = idx + 1
-                        val isActive = alarm.daysOfWeek.contains(dayNum)
-                        Surface(
-                            color = if (isActive && alarm.isEnabled) CyanGlow.copy(alpha = 0.18f) else Color.Transparent,
-                            shape = CircleShape,
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = dayName,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        !alarm.isEnabled -> TextMuted.copy(alpha = 0.4f)
-                                        isActive -> CyanGlow
-                                        else -> TextMuted.copy(alpha = 0.25f)
-                                    }
-                                )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = AlarmySurfaceElevated
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Preview", color = TextWhite) },
+                            leadingIcon = {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextSecondary)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onPreview()
                             }
-                        }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Duplicate", color = TextWhite) },
+                            leadingIcon = {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, tint = TextSecondary)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDuplicate()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = DangerRed) },
+                            leadingIcon = {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = DangerRed)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
                     }
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete",
-                        tint = DangerRed.copy(alpha = 0.85f)
+            // Middle Row: Large Tabular Time + Alarmy Switch
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = String.format("%02d:%02d", hour12, alarm.minute),
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (alarm.isEnabled) TextWhite else TextMuted,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = amPmString,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (alarm.isEnabled) TextSecondary else TextSubtle,
+                        modifier = Modifier.padding(bottom = 7.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
+
                 Switch(
                     checked = alarm.isEnabled,
                     onCheckedChange = onToggle,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = TextWhite,
-                        checkedTrackColor = ElectricBlue,
-                        uncheckedThumbColor = TextMuted,
-                        uncheckedTrackColor = CardBackground
+                        checkedTrackColor = AlarmyRed,
+                        uncheckedThumbColor = TextSecondary,
+                        uncheckedTrackColor = AlarmySurfaceElevated,
+                        uncheckedBorderColor = Color.Transparent
                     )
                 )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Bottom Row: Compact Mission Chip + optional badges
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (alarm.isEnabled && alarm.missionType != MissionType.NONE) AlarmyRedSoft else AlarmySurfaceElevated
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = missionIcon,
+                            contentDescription = null,
+                            tint = if (alarm.isEnabled && alarm.missionType != MissionType.NONE) AlarmyRed else TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = missionSummary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (alarm.isEnabled && alarm.missionType != MissionType.NONE) AlarmyRed else TextSecondary
+                        )
+                    }
+                }
+
+                if (alarm.isWakeUpCheckEnabled) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = "Wake-Up Check enabled",
+                        tint = if (alarm.isEnabled) TextSecondary else TextSubtle,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
+                if (isCustomSound) {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = "Custom ringtone",
+                        tint = if (alarm.isEnabled) TextSecondary else TextSubtle,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * First-Time User Experience (FTUX) Focused Onboarding Modal.
- * Explains anti-cheat wake-up mechanics and provides live reactive system permission checklist.
- */
+private fun formatNextAlarmDateTime(triggerMillis: Long, nowMillis: Long): String {
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val targetCal = Calendar.getInstance().apply { timeInMillis = triggerMillis }
+    val timeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(triggerMillis))
+
+    val sameYear = nowCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR)
+    val dayDiff = targetCal.get(Calendar.DAY_OF_YEAR) - nowCal.get(Calendar.DAY_OF_YEAR)
+    val dayLabel = when {
+        sameYear && dayDiff == 0 -> "Today"
+        sameYear && dayDiff == 1 -> "Tomorrow"
+        else -> SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(triggerMillis))
+    }
+    return "$dayLabel, $timeStr"
+}
+
+private fun formatRepeatSummary(daysOfWeek: List<Int>): String {
+    if (daysOfWeek.isEmpty()) return "Once"
+    val sorted = daysOfWeek.distinct().sorted()
+    if (sorted == listOf(1, 2, 3, 4, 5, 6, 7)) return "Every day"
+    if (sorted == listOf(2, 3, 4, 5, 6)) return "Weekdays"
+    if (sorted == listOf(1, 7)) return "Weekends"
+    val names = mapOf(
+        1 to "Sun", 2 to "Mon", 3 to "Tue",
+        4 to "Wed", 5 to "Thu", 6 to "Fri", 7 to "Sat"
+    )
+    return sorted.mapNotNull { names[it] }.joinToString(", ")
+}
+
+private fun formatMissionSummary(alarm: AlarmModel): String {
+    return when (alarm.missionType) {
+        MissionType.NONE -> "Off"
+        MissionType.MATH -> {
+            val diff = when (alarm.mathDifficulty) {
+                1 -> "V.Easy"
+                2 -> "Easy"
+                3 -> "Normal"
+                4 -> "Hard"
+                else -> "V.Hard"
+            }
+            "Math · $diff ×${alarm.mathQuestionsCount}"
+        }
+        MissionType.SHAKE -> "Shake ×${alarm.shakeTargetCount}"
+        MissionType.MEMORY_MATRIX -> "Memory ${alarm.memoryGridSize}×${alarm.memoryGridSize}"
+        MissionType.TYPING -> "Typing"
+        MissionType.STEPS -> "Walk ${alarm.stepTargetCount}"
+        MissionType.SQUAT -> "Squat ${alarm.squatTargetCount}"
+    }
+}
+
+private fun missionIconFor(type: MissionType): ImageVector = when (type) {
+    MissionType.NONE -> Icons.Default.NotificationsActive
+    MissionType.MATH -> Icons.Default.Calculate
+    MissionType.SHAKE -> Icons.Default.Vibration
+    MissionType.MEMORY_MATRIX -> Icons.Default.GridView
+    MissionType.TYPING -> Icons.Default.Keyboard
+    MissionType.STEPS -> Icons.AutoMirrored.Filled.DirectionsWalk
+    MissionType.SQUAT -> Icons.Default.FitnessCenter
+}
+
 @Composable
 fun FirstTimeOnboardingDialog(
     onComplete: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val permissionTick = rememberPermissionRefreshTick()
 
     val hasExactAlarm = remember(permissionTick) {
@@ -705,13 +804,13 @@ fun FirstTimeOnboardingDialog(
             usePlatformDefaultWidth = false
         )
     ) {
-        Card(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.85f)
-                .glassCard(shape = RoundedCornerShape(26.dp)),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = PitchBlack)
+                .fillMaxHeight(0.85f),
+            shape = RoundedCornerShape(22.dp),
+            color = AlarmyCard,
+            border = BorderStroke(1.dp, AlarmyDivider)
         ) {
             Column(
                 modifier = Modifier
@@ -722,49 +821,44 @@ fun FirstTimeOnboardingDialog(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TwinBellAlarmClockLogo(
-                        size = 64.dp,
-                        isRinging = false
-                    )
+                    TwinBellAlarmClockLogo(size = 64.dp, isRinging = false)
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Welcome to Fo2!",
+                        text = "Welcome to Fo2",
                         fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         color = TextWhite,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "The Anti-Cheat Mission Wake-Up System",
+                        text = "Mission-based alarm to wake up on time",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = CyanGlow,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        fontWeight = FontWeight.Medium,
+                        color = AlarmyRed,
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Feature Pillars
                     OnboardingPillar(
                         icon = Icons.Default.Extension,
-                        title = "Guaranteed Wake-Up Missions",
-                        desc = "You cannot swipe or turn off alarms. You must solve Math, Steps, Squats, or Shake to silence the siren."
+                        title = "Wake-Up Missions",
+                        desc = "Solve Math, Shake, Memory, Typing, Walk, or Squat missions to silence the alarm."
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     OnboardingPillar(
                         icon = Icons.Default.Shield,
-                        title = "Relentless Anti-Cheat Protection",
-                        desc = "Volume lock forces audio to 100%. If you try to force-close or swipe away the alarm, it immediately restarts."
+                        title = "Anti-Cheat Protection",
+                        desc = "Volume lock and screen shield prevent accidentally turning off your alarm."
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Permission Guide Header
                     Text(
-                        text = "Essential Android Permissions",
+                        text = "Essential Permissions",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = VividCyan,
+                        color = TextSecondary,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -783,13 +877,13 @@ fun FirstTimeOnboardingDialog(
                     )
                     OnboardingPermissionRow(
                         title = "Unrestricted Battery Mode",
-                        desc = "Prevents background killer from killing alarms.",
+                        desc = "Prevents background killer from stopping alarms.",
                         isGranted = isIgnoringBattery,
                         onClick = { PermissionStatusHelper.requestIgnoreBatteryOptimizations(context) }
                     )
                     OnboardingPermissionRow(
                         title = "Display Over Other Apps",
-                        desc = "Launches fullscreen mission over lockscreen.",
+                        desc = "Launches full-screen mission over lockscreen.",
                         isGranted = canDrawOverlays,
                         onClick = { PermissionStatusHelper.requestOverlayPermission(context) }
                     )
@@ -801,16 +895,16 @@ fun FirstTimeOnboardingDialog(
                 Button(
                     onClick = onComplete,
                     interactionSource = startOnboardingInteraction,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AlarmyRed),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .bouncyPress(startOnboardingInteraction)
                 ) {
                     Text(
-                        text = "Get Started & Stay Disciplined",
-                        fontSize = 15.sp,
+                        text = "Get Started",
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextWhite
                     )
@@ -829,7 +923,7 @@ private fun OnboardingPillar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GlassCardStart.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .background(AlarmyBackground, RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -837,16 +931,16 @@ private fun OnboardingPillar(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(ElectricBlue.copy(alpha = 0.2f)),
+                .background(AlarmyRedSoft),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = CyanGlow, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = AlarmyRed, modifier = Modifier.size(20.dp))
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextWhite)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(desc, fontSize = 11.sp, color = TextMuted, lineHeight = 15.sp)
+            Text(desc, fontSize = 11.sp, color = TextSecondary, lineHeight = 15.sp)
         }
     }
 }
@@ -872,7 +966,7 @@ private fun OnboardingPermissionRow(
             Icon(
                 imageVector = if (isGranted) Icons.Default.CheckCircle else Icons.Default.Warning,
                 contentDescription = null,
-                tint = if (isGranted) Color(0xFF00E676) else Color(0xFFFFB300),
+                tint = if (isGranted) EmeraldGreen else AmberWarning,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -887,21 +981,21 @@ private fun OnboardingPermissionRow(
                 onClick = onClick,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanGlow),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CyanGlow.copy(alpha = 0.4f))
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyRed),
+                border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f))
             ) {
                 Text("Grant", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         } else {
             Surface(
-                color = Color(0xFF00E676).copy(alpha = 0.15f),
+                color = EmeraldGreen.copy(alpha = 0.15f),
                 shape = RoundedCornerShape(6.dp)
             ) {
                 Text(
                     text = "ACTIVE",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF00E676),
+                    color = EmeraldGreen,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }

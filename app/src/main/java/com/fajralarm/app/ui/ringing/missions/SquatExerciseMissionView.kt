@@ -37,6 +37,8 @@ fun SquatExerciseMissionView(
     onUserInteraction: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
     var currentSquats by remember { mutableIntStateOf(0) }
     var phaseText by remember { mutableStateOf("Hold phone upright & squat down") }
 
@@ -78,13 +80,13 @@ fun SquatExerciseMissionView(
                         hasEnteredDipPhase = false
                         hasPushedUp = false
                         phaseText = "Great rep! Next squat..."
-                        onUserInteraction()
+                        currentOnUserInteraction()
 
                         if (currentSquats + 1 >= targetCount) {
                             currentSquats = targetCount
                             hasCompleted = true
                             phaseText = "Mission Complete!"
-                            onSuccess()
+                            currentOnSuccess()
                         } else {
                             currentSquats++
                         }
@@ -157,15 +159,15 @@ fun SquatExerciseMissionView(
             modifier = Modifier
                 .size(220.dp)
                 .clip(CircleShape)
-                .background(DarkSurface),
+                .background(AlarmyCard),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxSize(),
                 strokeWidth = 12.dp,
-                color = ElectricBlue,
-                trackColor = CardBackground
+                color = AlarmyRed,
+                trackColor = AlarmySurfaceElevated
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -189,7 +191,7 @@ fun SquatExerciseMissionView(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(shape = RoundedCornerShape(18.dp)),
+                .alarmyCard(shape = RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {

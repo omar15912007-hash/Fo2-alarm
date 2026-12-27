@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import com.fajralarm.app.data.MissionType
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.ui.ringing.missions.*
 import com.fajralarm.app.ui.theme.*
 
@@ -183,10 +184,10 @@ fun MissionsPreviewTab() {
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Listen to and test all 22 alarm sounds & sirens",
+                            text = "Preview ${SoundCatalog.builtInSounds.size} non-musical alarm sounds & add your own",
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
-                            color = TextMuted
+                            color = TextSecondary
                         )
                     }
                 }
@@ -208,10 +209,10 @@ fun MissionsPreviewTab() {
         }
 
         Text(
-            text = "Wake-Up Missions",
+            text = "Mission Library",
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = SoftBlue,
+            color = TextSecondary,
             modifier = Modifier.padding(bottom = 8.dp)
         )
 
@@ -267,7 +268,7 @@ fun MissionsPreviewTab() {
                                     text = item.subtitle,
                                     fontSize = 12.5.sp,
                                     lineHeight = 17.sp,
-                                    color = Color(0xFF8A99AD)
+                                    color = TextSecondary
                                 )
                             }
                         }

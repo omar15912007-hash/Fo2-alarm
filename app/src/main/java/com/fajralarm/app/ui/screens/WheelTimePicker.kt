@@ -1,7 +1,6 @@
 package com.fajralarm.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
@@ -9,13 +8,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -28,14 +26,13 @@ import com.fajralarm.app.receiver.AlarmScheduler
 import com.fajralarm.app.ui.theme.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * World-Class 3D Haptic Time Wheel Picker.
- * Features 3D perspective scaling/alpha, glowing central selection capsule,
- * fontFeatureSettings = "tnum" (tabular numerals so numbers never jitter),
- * and crisp tick haptic feedback as numbers snap into place.
+ * Alarmy-style clean wheel time picker with centered selection band,
+ * tabular numerals, tick haptics, and accurate center-item selection math.
  */
 @Composable
 fun WheelTimePicker(
@@ -58,43 +55,56 @@ fun WheelTimePicker(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp),
+            .height(210.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Glowing Central Selection Capsule (Glassmorphic Glow & Gradient Border)
+        // Clean flat Alarmy center selection band
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth()
                 .height(60.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            ElectricBlue.copy(alpha = 0.18f),
-                            CyanGlow.copy(alpha = 0.10f),
-                            ElectricBlue.copy(alpha = 0.18f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            ElectricBlue.copy(alpha = 0.45f),
-                            CyanGlow.copy(alpha = 0.70f),
-                            ElectricBlue.copy(alpha = 0.45f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(18.dp)
-                )
+                .clip(RoundedCornerShape(14.dp))
+                .background(AlarmySurfaceElevated)
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(0.88f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Decoupled Infinite Hours Wheel (1..12) with Haptics and tnum
+            // AM / PM Column (Left, clean Alarmy style)
+            Column(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .height(104.dp),
+                verticalArrangement = Arrangement.SpaceEvenly,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AmPmPill(
+                    label = "AM",
+                    selected = isAm,
+                    onClick = {
+                        if (!isAm) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnAmPmChanged(true)
+                        }
+                    }
+                )
+                AmPmPill(
+                    label = "PM",
+                    selected = !isAm,
+                    onClick = {
+                        if (isAm) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnAmPmChanged(false)
+                        }
+                    }
+                )
+            }
+
+            // Hours Wheel (1..12)
             Infinite3DWheel(
                 items = hoursList,
                 selectedValue = hour12,
@@ -104,20 +114,19 @@ fun WheelTimePicker(
                     }
                 },
                 itemLabel = { String.format("%02d", it) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.1f)
             )
 
-            // Colon separator
             Text(
                 text = ":",
-                fontSize = 34.sp,
+                fontSize = 36.sp,
                 fontWeight = FontWeight.Bold,
-                color = CyanGlow,
+                color = TextWhite,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier.padding(bottom = 4.dp)
             )
 
-            // 2. Decoupled Infinite Minutes Wheel (00..59) with Haptics and tnum
+            // Minutes Wheel (00..59)
             Infinite3DWheel(
                 items = minutesList,
                 selectedValue = minute,
@@ -127,90 +136,37 @@ fun WheelTimePicker(
                     }
                 },
                 itemLabel = { String.format("%02d", it) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.1f)
             )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // 3. Decoupled AM / PM Selector Column with Spring Bouncy Micro-Interactions & Tick Haptics
-            Column(
-                modifier = Modifier
-                    .weight(0.9f)
-                    .height(96.dp),
-                verticalArrangement = Arrangement.SpaceEvenly,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // AM Capsule
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.88f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (isAm) Brush.horizontalGradient(listOf(ElectricBlue, CyanGlow.copy(alpha = 0.85f)))
-                            else Brush.verticalGradient(listOf(GlassCardStart, GlassCardEnd))
-                        )
-                        .border(
-                            1.dp,
-                            if (isAm) CyanGlow.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.08f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .bouncyClickable {
-                            if (!isAm) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnAmPmChanged(true)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "AM",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = if (isAm) TextWhite else TextMuted
-                    )
-                }
-
-                // PM Capsule
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.88f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (!isAm) Brush.horizontalGradient(listOf(ElectricBlue, CyanGlow.copy(alpha = 0.85f)))
-                            else Brush.verticalGradient(listOf(GlassCardStart, GlassCardEnd))
-                        )
-                        .border(
-                            1.dp,
-                            if (!isAm) CyanGlow.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.08f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .bouncyClickable {
-                            if (isAm) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnAmPmChanged(false)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "PM",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = if (!isAm) TextWhite else TextMuted
-                    )
-                }
-            }
         }
     }
 }
 
-/**
- * 3D Infinite Circular Wheel Component with snap fling behavior and perspective transformations.
- */
+@Composable
+private fun AmPmPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(0.85f)
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) AlarmyRed else AlarmyCard)
+            .bouncyClickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            color = if (selected) TextWhite else TextMuted
+        )
+    }
+}
+
 @Composable
 private fun <T> Infinite3DWheel(
     items: List<T>,
@@ -218,7 +174,7 @@ private fun <T> Infinite3DWheel(
     onValueSelected: (T) -> Unit,
     itemLabel: (T) -> String,
     modifier: Modifier = Modifier,
-    itemHeight: Dp = 56.dp
+    itemHeight: Dp = 60.dp
 ) {
     val currentOnValueSelected by rememberUpdatedState(onValueSelected)
     val haptic = LocalHapticFeedback.current
@@ -230,7 +186,6 @@ private fun <T> Infinite3DWheel(
         if (idx >= 0) idx else 0
     }
 
-    // Midpoint aligned with the target item
     val initialListIndex = remember {
         val half = totalItemCount / 2
         half - (half % items.size) + selectedIndex
@@ -240,19 +195,17 @@ private fun <T> Infinite3DWheel(
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
     val coroutineScope = rememberCoroutineScope()
 
-    // Listen to scroll settlements and emit value changes with crisp tick haptics (skip initial mount emission)
+    // Compute the visually centered item index directly from layoutInfo (fixes off-by-1 selection bug)
     LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }
+        snapshotFlow { findCenteredItemIndex(listState) }
+            .mapNotNull { it }
             .distinctUntilChanged()
             .drop(1)
-            .collect { index ->
-                val realIndex = index % items.size
-                if (realIndex in items.indices) {
-                    val value = items[realIndex]
-                    currentOnValueSelected(value)
-                    try {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    } catch (_: Exception) {}
+            .collect { centerIndex ->
+                val realIndex = ((centerIndex % items.size) + items.size) % items.size
+                currentOnValueSelected(items[realIndex])
+                runCatching {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
     }
@@ -268,14 +221,12 @@ private fun <T> Infinite3DWheel(
             val realIndex = index % items.size
             val itemValue = items[realIndex]
 
-            // 3D Perspective Transformation based on item distance from viewport center
-            val itemOffsetRatio = remember(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-                calculateItemOffsetRatio(listState, index)
+            val itemOffsetRatio by remember {
+                derivedStateOf { calculateItemOffsetRatio(listState, index) }
             }
 
-            val scale = (1f - (abs(itemOffsetRatio) * 0.20f)).coerceIn(0.75f, 1f)
-            val alpha = (1f - (abs(itemOffsetRatio) * 0.55f)).coerceIn(0.25f, 1f)
-            val rotationX = itemOffsetRatio * 24f
+            val scale = (1f - (abs(itemOffsetRatio) * 0.22f)).coerceIn(0.75f, 1f)
+            val alpha = (1f - (abs(itemOffsetRatio) * 0.62f)).coerceIn(0.28f, 1f)
             val isCenter = abs(itemOffsetRatio) < 0.45f
 
             Box(
@@ -286,11 +237,8 @@ private fun <T> Infinite3DWheel(
                         scaleX = scale
                         scaleY = scale
                         this.alpha = alpha
-                        this.rotationX = rotationX
-                        cameraDistance = 12f * density
                     }
                     .clickable {
-                        // Smoothly scroll clicked item to center
                         coroutineScope.launch {
                             listState.animateScrollToItem(index)
                         }
@@ -300,15 +248,25 @@ private fun <T> Infinite3DWheel(
             ) {
                 Text(
                     text = itemLabel(itemValue),
-                    fontSize = if (isCenter) 36.sp else 24.sp,
-                    fontWeight = if (isCenter) FontWeight.Black else FontWeight.Medium,
-                    color = if (isCenter) TextWhite else TextMuted.copy(alpha = 0.5f),
+                    fontSize = if (isCenter) 38.sp else 26.sp,
+                    fontWeight = if (isCenter) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isCenter) TextWhite else TextMuted,
                     textAlign = TextAlign.Center,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
             }
         }
     }
+}
+
+private fun findCenteredItemIndex(listState: LazyListState): Int? {
+    val layoutInfo = listState.layoutInfo
+    val visible = layoutInfo.visibleItemsInfo
+    if (visible.isEmpty()) return null
+    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+    return visible.minByOrNull { info ->
+        abs((info.offset + info.size / 2f) - viewportCenter)
+    }?.index
 }
 
 private fun calculateItemOffsetRatio(listState: LazyListState, index: Int): Float {
@@ -320,20 +278,34 @@ private fun calculateItemOffsetRatio(listState: LazyListState, index: Int): Floa
 }
 
 /**
- * Formats live dynamic remaining time e.g. "Alarm rings in 7 hours and 25 minutes".
+ * Formats compact Alarmy-style countdown e.g. "Ring in 6 hr 42 min", "Ring in 15 min", or "Ring in less than 1 min".
  */
-fun formatAlarmRemainingTime(hour24: Int, minute: Int, daysOfWeek: List<Int>): String {
-    val nowMillis = System.currentTimeMillis()
+fun formatCompactRemainingTime(
+    hour24: Int,
+    minute: Int,
+    daysOfWeek: List<Int>,
+    nowMillis: Long = System.currentTimeMillis()
+): String {
     val targetMillis = AlarmScheduler.computeNextTriggerMillis(hour24, minute, daysOfWeek, nowMillis)
     val diffMillis = (targetMillis - nowMillis).coerceAtLeast(0L)
-    val diffMinutes = (diffMillis / (1000 * 60)).toInt()
-    val hours = diffMinutes / 60
-    val minutes = diffMinutes % 60
+    val totalMinutes = (diffMillis / 60_000L).toInt()
+    val days = totalMinutes / (24 * 60)
+    val hours = (totalMinutes % (24 * 60)) / 60
+    val minutes = totalMinutes % 60
 
     return when {
-        hours <= 0 && minutes <= 1 -> "Alarm rings in less than a minute"
-        hours <= 0 -> "Alarm rings in $minutes minutes"
-        minutes == 0 -> "Alarm rings in $hours hours"
-        else -> "Alarm rings in $hours hours and $minutes minutes"
+        totalMinutes < 1 -> "Ring in less than 1 min"
+        days > 0 && hours > 0 -> "Ring in ${days}d ${hours} hr ${minutes} min"
+        days > 0 -> "Ring in ${days}d ${minutes} min"
+        hours <= 0 -> "Ring in $minutes min"
+        minutes == 0 -> "Ring in $hours hr"
+        else -> "Ring in $hours hr $minutes min"
     }
+}
+
+/**
+ * Backward-compatible alias delegating to [formatCompactRemainingTime].
+ */
+fun formatAlarmRemainingTime(hour24: Int, minute: Int, daysOfWeek: List<Int>): String {
+    return formatCompactRemainingTime(hour24, minute, daysOfWeek)
 }

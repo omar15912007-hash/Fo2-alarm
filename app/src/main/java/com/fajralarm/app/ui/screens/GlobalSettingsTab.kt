@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.fajralarm.app.BuildConfig
 import com.fajralarm.app.data.AlarmRepository
 import com.fajralarm.app.data.AppGlobalSettings
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmDeviceAdminReceiver
 import com.fajralarm.app.service.AlarmAccessibilityService
 import com.fajralarm.app.ui.theme.*
@@ -269,11 +270,9 @@ fun rememberPermissionRefreshTick(): Int {
             if (event == Lifecycle.Event.ON_RESUME) {
                 tick++
                 scope.launch {
-                    delay(250)
+                    delay(300)
                     tick++
-                    delay(400)
-                    tick++
-                    delay(600)
+                    delay(500)
                     tick++
                 }
             }
@@ -281,13 +280,6 @@ fun rememberPermissionRefreshTick(): Int {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1500)
-            tick++
         }
     }
 
@@ -566,9 +558,9 @@ fun GlobalSettingsTab(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Test and listen to all 22 alarm sounds right now",
+                            text = "Preview ${SoundCatalog.builtInSounds.size} non-musical sounds & add custom audio",
                             fontSize = 11.sp,
-                            color = TextMuted
+                            color = TextSecondary
                         )
                     }
                 }

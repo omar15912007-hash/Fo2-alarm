@@ -3,43 +3,51 @@ package com.fajralarm.app.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Deep Obsidian & Glassmorphic Surfaces
-val DeepObsidian = Color(0xFF07090E)        // Rich Deep Obsidian Background
-val PitchBlack = DeepObsidian              // Backwards-compatible alias for primary background
-val GlassCardStart = Color(0xFF121622)      // Elevated Glass Card Start (#121622)
-val GlassCardEnd = Color(0xFF181D2C)        // Elevated Glass Card End (#181D2C)
-val DarkSurface = GlassCardStart            // Dark Surface Cards
-val CardBackground = Color(0xFF191F2D)      // Elevated Card Surface
-val BorderStrokeColor = Color(0xFF262D3D)   // Subtle Border
-
-// Vibrant Electric Blue Accents & Cyan Glow Highlights
-val ElectricBlue = Color(0xFF2979FF)        // Vibrant Electric Blue (#2979FF)
-val PrimaryBlue = ElectricBlue              // Alias for consistent component styling
-val CyanGlow = Color(0xFF00E5FF)            // Cyan Glow Highlights (#00E5FF)
-val VividCyan = CyanGlow                    // Alias for glow & highlights
-val DeepBlue = Color(0xFF1E88E5)            // Alternative Deep Accent
-val SoftBlue = Color(0xFF82B1FF)            // Soft Accent Text
-
-// Glassmorphic Gradients
-val GlassCardGradient = Brush.verticalGradient(
-    colors = listOf(GlassCardStart, GlassCardEnd)
-)
-val GlassBorderGradient = Brush.verticalGradient(
-    colors = listOf(
-        Color.White.copy(alpha = 0.08f),
-        ElectricBlue.copy(alpha = 0.25f)
-    )
-)
-val CyanGlowGradient = Brush.horizontalGradient(
-    colors = listOf(ElectricBlue, CyanGlow)
-)
+// Authentic Alarmy Dark Palette
+val AlarmyBackground = Color(0xFF121318)
+val AlarmyDeepBackground = Color(0xFF0B0C10)
+val AlarmyCard = Color(0xFF1C1E26)
+val AlarmyCardDisabled = Color(0xFF16181F)
+val AlarmySurfaceElevated = Color(0xFF252834)
+val AlarmyDivider = Color(0xFF2A2D3A)
+val AlarmyRed = Color(0xFFFF3B4E)
+val AlarmyRedDark = Color(0xFFE02B3D)
+val AlarmyRedSoft = Color(0x2EFF3B4E)
+val AlarmyTeal = Color(0xFF38BDF8)
 
 // Typography Colors
-val TextWhite = Color(0xFFFFFFFF)           // Pure White Header & Active Text
-val TextMuted = Color(0xFF8E929F)           // Subtle Gray Secondary Text
-val TextSubtle = Color(0xFF6B7280)          // De-emphasized Text
+val TextWhite = Color(0xFFFFFFFF)
+val TextSecondary = Color(0xFFA0A6B8)
+val TextMuted = Color(0xFF6B7184)
+val TextSubtle = Color(0xFF4E5363)
 
 // Status & Alert Colors
-val DangerRed = Color(0xFFEF4444)           // Delete & Stop Accent
-val EmeraldGreen = Color(0xFF10B981)        // Success & Active Shield
-val AmberWarning = Color(0xFFF59E0B)        // Warning Accent
+val DangerRed = Color(0xFFFF4757)
+val EmeraldGreen = Color(0xFF2ED573)
+val AmberWarning = Color(0xFFFFA502)
+
+// Legacy aliases mapped to Alarmy palette for unified styling
+val DeepObsidian = AlarmyBackground
+val PitchBlack = AlarmyBackground
+val GlassCardStart = AlarmyCard
+val GlassCardEnd = AlarmyCard
+val DarkSurface = AlarmyCard
+val CardBackground = AlarmySurfaceElevated
+val BorderStrokeColor = AlarmyDivider
+
+val ElectricBlue = AlarmyRed
+val PrimaryBlue = AlarmyRed
+val CyanGlow = AlarmyRed
+val VividCyan = AlarmyRed
+val DeepBlue = AlarmyRedDark
+val SoftBlue = TextSecondary
+
+val GlassCardGradient = Brush.verticalGradient(
+    colors = listOf(AlarmyCard, AlarmyCard)
+)
+val GlassBorderGradient = Brush.verticalGradient(
+    colors = listOf(AlarmyDivider, AlarmyDivider)
+)
+val CyanGlowGradient = Brush.horizontalGradient(
+    colors = listOf(AlarmyRed, AlarmyRedDark)
+)

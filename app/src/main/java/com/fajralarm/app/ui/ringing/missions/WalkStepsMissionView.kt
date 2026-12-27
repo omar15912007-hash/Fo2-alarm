@@ -40,6 +40,8 @@ fun WalkStepsMissionView(
     onUserInteraction: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
     var currentSteps by remember { mutableIntStateOf(0) }
     var isUsingFallback by remember { mutableStateOf(false) }
 
@@ -61,11 +63,11 @@ fun WalkStepsMissionView(
                     // Hardware step detector: validate cadence to prevent fast jitter/shaking
                     if (now - lastStepTime >= 250) {
                         lastStepTime = now
-                        onUserInteraction()
+                        currentOnUserInteraction()
                         if (currentSteps + 1 >= targetCount) {
                             currentSteps = targetCount
                             hasCompleted = true
-                            onSuccess()
+                            currentOnSuccess()
                         } else {
                             currentSteps++
                         }
@@ -80,11 +82,11 @@ fun WalkStepsMissionView(
                     if (magnitude > 12.8f && !isAboveThreshold && (now - lastStepTime >= 280)) {
                         isAboveThreshold = true
                         lastStepTime = now
-                        onUserInteraction()
+                        currentOnUserInteraction()
                         if (currentSteps + 1 >= targetCount) {
                             currentSteps = targetCount
                             hasCompleted = true
-                            onSuccess()
+                            currentOnSuccess()
                         } else {
                             currentSteps++
                         }
@@ -169,15 +171,15 @@ fun WalkStepsMissionView(
             modifier = Modifier
                 .size(220.dp)
                 .clip(CircleShape)
-                .background(DarkSurface),
+                .background(AlarmyCard),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxSize(),
                 strokeWidth = 12.dp,
-                color = ElectricBlue,
-                trackColor = CardBackground
+                color = AlarmyRed,
+                trackColor = AlarmySurfaceElevated
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -201,21 +203,25 @@ fun WalkStepsMissionView(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(shape = RoundedCornerShape(18.dp)),
+                .alarmyCard(shape = RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "🚶 Walk with natural steps to dismiss the alarm.",
+                    text = "Walk with natural steps to dismiss the alarm.",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextWhite
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Cadence validation enforces actual walking. Shaking the phone rapidly will not count.",
+                    text = if (isUsingFallback) {
+                        "Using motion sensor fallback. Walk steadily to count steps."
+                    } else {
+                        "Cadence validation enforces actual walking. Fast shaking won't count."
+                    },
                     fontSize = 11.sp,
-                    color = TextMuted
+                    color = TextSecondary
                 )
             }
         }
