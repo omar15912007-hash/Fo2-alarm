@@ -79,8 +79,11 @@ data class AppGlobalSettings(
     val isPreventTurnOffEnabled: Boolean = true,
     val isMuteAudioDuringMissionEnabled: Boolean = true,
     val maxQuickMutes: Int = 3, // 1, 2, 3, 5, -1 (Unlimited)
-    val isDeepBlueAccent: Boolean = false // false = Electric Blue (#2979FF), true = Deep Blue (#1E88E5)
-)
+    val isDeepBlueAccent: Boolean = false, // false = Electric Blue (#2979FF), true = Deep Blue (#1E88E5)
+    val requireRestrictedSettingsGate: Boolean? = true // Nullable for Gson upgrade safety; defaults to true
+) {
+    fun isRestrictedSettingsGateRequired(): Boolean = requireRestrictedSettingsGate != false
+}
 
 data class PendingWakeUpCheck(
     val alarmId: String,

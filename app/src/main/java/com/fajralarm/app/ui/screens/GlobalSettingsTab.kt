@@ -2,6 +2,7 @@ package com.fajralarm.app.ui.screens
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
@@ -14,6 +15,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -192,17 +195,61 @@ object PermissionStatusHelper {
         }
     }
 
-    fun requestDeviceAdmin(context: Context) {
-        runCatching {
+    fun buildDeviceAdminIntent(context: Context): Intent {
+        val comp = ComponentName(context, AlarmDeviceAdminReceiver::class.java)
+        return Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Prevents uninstalling Fo2 while alarms are active"
+            )
+        }
+    }
+
+    fun removeDeviceAdmin(context: Context): Boolean {
+        return runCatching {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                ?: return@runCatching false
             val comp = ComponentName(context, AlarmDeviceAdminReceiver::class.java)
-            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
-                putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Prevents app uninstall during active alarms")
+            if (dpm.isAdminActive(comp)) {
+                dpm.removeActiveAdmin(comp)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openDeviceAdminSettings(context: Context) {
+        runCatching {
+            val intent = Intent().apply {
+                component = ComponentName(
+                    "com.android.settings",
+                    "com.android.settings.DeviceAdminSettings"
+                )
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
         }.onFailure {
-            openAppDetails(context)
+            runCatching {
+                val securityIntent = Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(securityIntent)
+            }.onFailure {
+                openAppDetails(context)
+            }
+        }
+    }
+
+    fun requestDeviceAdmin(context: Context) {
+        runCatching {
+            val intent = buildDeviceAdminIntent(context)
+            if (context is Activity) {
+                context.startActivity(intent)
+            } else {
+                openDeviceAdminSettings(context)
+            }
+        }.onFailure {
+            openDeviceAdminSettings(context)
         }
     }
 
@@ -289,7 +336,8 @@ fun rememberPermissionRefreshTick(): Int {
 @Composable
 fun GlobalSettingsTab(
     repository: AlarmRepository,
-    onTestShield: () -> Unit
+    onTestShield: () -> Unit,
+    onSettingsChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -305,29 +353,50 @@ fun GlobalSettingsTab(
     fun updateSettings(newSettings: AppGlobalSettings) {
         settings = newSettings
         repository.saveGlobalSettings(newSettings)
+        onSettingsChanged()
     }
 
     val permissionRefreshTick = rememberPermissionRefreshTick()
+    var manualRefreshTick by remember { mutableIntStateOf(0) }
+    val effectiveTick = permissionRefreshTick + manualRefreshTick
 
-    val hasExactAlarm = remember(permissionRefreshTick) {
+    val deviceAdminLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        manualRefreshTick++
+        coroutineScope.launch {
+            delay(300)
+            manualRefreshTick++
+        }
+    }
+
+    fun launchDeviceAdminActivation() {
+        runCatching {
+            deviceAdminLauncher.launch(PermissionStatusHelper.buildDeviceAdminIntent(context))
+        }.onFailure {
+            PermissionStatusHelper.openDeviceAdminSettings(context)
+        }
+    }
+
+    val hasExactAlarm = remember(effectiveTick) {
         PermissionStatusHelper.hasExactAlarmPermission(context)
     }
-    val isIgnoringBattery = remember(permissionRefreshTick) {
+    val isIgnoringBattery = remember(effectiveTick) {
         PermissionStatusHelper.isIgnoringBatteryOptimizations(context)
     }
-    val canDrawOverlays = remember(permissionRefreshTick) {
+    val canDrawOverlays = remember(effectiveTick) {
         PermissionStatusHelper.canDrawOverlays(context)
     }
-    val isDeviceAdmin = remember(permissionRefreshTick) {
+    val isDeviceAdmin = remember(effectiveTick) {
         PermissionStatusHelper.isDeviceAdminActive(context)
     }
-    val isAccessibilityEnabled = remember(permissionRefreshTick) {
+    val isAccessibilityEnabled = remember(effectiveTick) {
         PermissionStatusHelper.isAccessibilityServiceEnabled(context)
     }
-    val hasNotifications = remember(permissionRefreshTick) {
+    val hasNotifications = remember(effectiveTick) {
         PermissionStatusHelper.hasNotificationPermission(context)
     }
-    val canFullScreenIntent = remember(permissionRefreshTick) {
+    val canFullScreenIntent = remember(effectiveTick) {
         PermissionStatusHelper.canUseFullScreenIntent(context)
     }
 
@@ -337,48 +406,24 @@ fun GlobalSettingsTab(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // Top Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(PrimaryBlue),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = null,
-                    tint = TextWhite,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Global Settings",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextWhite
-                )
-                Text(
-                    text = "Anti-Cheat Protection & System Reliability",
-                    fontSize = 12.sp,
-                    color = VividCyan
-                )
-            }
-        }
+        // Top Header (clean typographic, no decorative circle badge)
+        Text(
+            text = "Settings",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextWhite,
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(top = 8.dp, bottom = 16.dp)
+        )
 
-        // 0. GitHub OTA Auto-Updater Card
+        // App Updates Card
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp)
-                .glassCard(shape = RoundedCornerShape(18.dp)),
-            shape = RoundedCornerShape(18.dp),
+                .padding(bottom = 12.dp)
+                .glassCard(shape = RoundedCornerShape(16.dp)),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -387,55 +432,19 @@ fun GlobalSettingsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(ElectricBlue.copy(alpha = 0.25f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = null,
-                                tint = CyanGlow,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "GitHub OTA Updates",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = ElectricBlue.copy(alpha = 0.2f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanGlow.copy(alpha = 0.3f))
-                                ) {
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CyanGlow,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Instant in-place upgrades from official GitHub release",
-                                fontSize = 11.sp,
-                                color = TextMuted
-                            )
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "App updates",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextWhite
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Installed version v${BuildConfig.VERSION_NAME}",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
                     }
 
                     val checkUpdateInteraction = remember { MutableInteractionSource() }
@@ -452,10 +461,10 @@ fun GlobalSettingsTab(
                                             updateDialogManifest = result.manifest
                                         }
                                         is UpdateState.UpToDate -> {
-                                            updateInfoBanner = "App is up to date (v${BuildConfig.VERSION_NAME})!"
+                                            updateInfoBanner = "Up to date (v${BuildConfig.VERSION_NAME})"
                                         }
                                         is UpdateState.Error -> {
-                                            updateInfoBanner = "Update check: ${result.message}"
+                                            updateInfoBanner = "Check failed: ${result.message}"
                                         }
                                         else -> {}
                                     }
@@ -464,9 +473,9 @@ fun GlobalSettingsTab(
                         },
                         enabled = !isCheckingUpdates,
                         interactionSource = checkUpdateInteraction,
-                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AlarmyBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         modifier = Modifier.bouncyPress(checkUpdateInteraction)
                     ) {
                         if (isCheckingUpdates) {
@@ -476,9 +485,7 @@ fun GlobalSettingsTab(
                                 color = TextWhite
                             )
                         } else {
-                            Icon(Icons.Default.CloudSync, contentDescription = null, tint = TextWhite, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Check", fontSize = 12.sp, color = TextWhite, fontWeight = FontWeight.Bold)
+                            Text("Check", fontSize = 12.sp, color = TextWhite, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -486,25 +493,25 @@ fun GlobalSettingsTab(
                 if (updateInfoBanner != null) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PitchBlack,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CardBackground),
+                        shape = RoundedCornerShape(10.dp),
+                        color = AlarmyBackground,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (updateInfoBanner?.startsWith("App is up") == true) Icons.Default.CheckCircle else Icons.Default.Info,
+                                imageVector = if (updateInfoBanner?.startsWith("Up to date") == true) Icons.Default.CheckCircle else Icons.Default.Info,
                                 contentDescription = null,
-                                tint = if (updateInfoBanner?.startsWith("App is up") == true) EmeraldGreen else AmberWarning,
+                                tint = if (updateInfoBanner?.startsWith("Up to date") == true) EmeraldGreen else AmberWarning,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = updateInfoBanner ?: "",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = TextWhite
                             )
                         }
@@ -513,14 +520,14 @@ fun GlobalSettingsTab(
             }
         }
 
-        // Sound / Siren Preview Card
+        // Alarm Sounds Card
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp)
-                .glassCard(shape = RoundedCornerShape(18.dp))
+                .padding(bottom = 16.dp)
+                .glassCard(shape = RoundedCornerShape(16.dp))
                 .clickable { showSoundPicker = true },
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Row(
@@ -530,66 +537,48 @@ fun GlobalSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(ElectricBlue.copy(alpha = 0.25f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = null,
-                            tint = CyanGlow,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Preview Alarm Ringtones & Sirens",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextWhite
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Preview ${SoundCatalog.builtInSounds.size} non-musical sounds & add custom audio",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Alarm sounds",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextWhite
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${SoundCatalog.builtInSounds.size} built-in sounds and custom audio",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
                 }
 
-                Button(
+                Spacer(modifier = Modifier.width(12.dp))
+
+                OutlinedButton(
                     onClick = { showSoundPicker = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyBlue.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyTeal),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextWhite, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Test", fontSize = 12.sp, color = TextWhite)
+                    Text("Browse", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // 1. Anti-Cheat Engine Section
+        // Anti-cheat Section
         Text(
-            text = "Anti-Cheat Engine",
+            text = "Anti-cheat",
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = VividCyan,
-            modifier = Modifier.padding(vertical = 6.dp)
+            fontWeight = FontWeight.SemiBold,
+            color = TextSecondary,
+            modifier = Modifier.padding(bottom = 8.dp)
         )
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider),
             colors = CardDefaults.cardColors(containerColor = DarkSurface)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -601,15 +590,15 @@ fun GlobalSettingsTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Prevent Volume Down (Volume Lock)",
+                            text = "Lock alarm volume",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextWhite
                         )
                         Text(
-                            text = "Forces STREAM_ALARM volume back to 100% every 500ms while ringing",
-                            fontSize = 11.sp,
-                            color = TextMuted
+                            text = "Keeps alarm volume at 100% while ringing.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
                         )
                     }
                     Switch(
@@ -626,9 +615,9 @@ fun GlobalSettingsTab(
                     )
                 }
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
 
-                // Prevent Turn Off / Relentless Anti-Dismiss Watchdog
+                // Screen shield
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -636,15 +625,15 @@ fun GlobalSettingsTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Prevent Turn Off / Screen Shield",
+                            text = "Screen shield",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextWhite
                         )
                         Text(
-                            text = "Blocks back button & runs 400ms watchdog to force alarm to top if minimized",
-                            fontSize = 11.sp,
-                            color = TextMuted
+                            text = "Brings the alarm screen back if minimized.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
                         )
                     }
                     Switch(
@@ -661,7 +650,98 @@ fun GlobalSettingsTab(
                     )
                 }
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
+
+                // Prevent Uninstall (Device Admin)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Prevent uninstall",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextWhite
+                        )
+                        Text(
+                            text = "Blocks deleting Fo2 via Device Admin.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                        if (!isDeviceAdmin) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Open system Device Admin list",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = VividCyan,
+                                modifier = Modifier.clickable {
+                                    PermissionStatusHelper.openDeviceAdminSettings(context)
+                                }
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = isDeviceAdmin,
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                launchDeviceAdminActivation()
+                            } else {
+                                PermissionStatusHelper.removeDeviceAdmin(context)
+                                manualRefreshTick++
+                                coroutineScope.launch {
+                                    delay(300)
+                                    manualRefreshTick++
+                                }
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TextWhite,
+                            checkedTrackColor = PrimaryBlue,
+                            uncheckedThumbColor = TextMuted,
+                            uncheckedTrackColor = CardBackground
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
+
+                // Require Restricted Settings Gate
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Require Restricted Settings",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextWhite
+                        )
+                        Text(
+                            text = "Blocks app access on Android 13+ until Alarm Shield is active.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = settings.isRestrictedSettingsGateRequired(),
+                        onCheckedChange = {
+                            updateSettings(settings.copy(requireRestrictedSettingsGate = it))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TextWhite,
+                            checkedTrackColor = PrimaryBlue,
+                            uncheckedThumbColor = TextMuted,
+                            uncheckedTrackColor = CardBackground
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
 
                 // Mute Audio During Mission Toggle
                 Row(
@@ -671,15 +751,15 @@ fun GlobalSettingsTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Mute Audio While Solving Mission",
+                            text = "Mute during mission",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextWhite
                         )
                         Text(
-                            text = "Mutes siren during active interaction; resumes on timeout",
-                            fontSize = 11.sp,
-                            color = TextMuted
+                            text = "Silences the alarm while you solve the mission.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
                         )
                     }
                     Switch(
@@ -696,19 +776,19 @@ fun GlobalSettingsTab(
                     )
                 }
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
 
-                // Max Quick Mutes (Including Unlimited)
+                // Max Quick Mutes
                 Text(
-                    text = "Max Quick Mutes During Mission:",
+                    text = "Quick mutes",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextWhite
                 )
                 Text(
-                    text = "Configures allowed emergency mutes per alarm. Unlimited allows infinite 10s pauses.",
-                    fontSize = 11.sp,
-                    color = TextMuted
+                    text = "Allowed 10-second pauses per alarm.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -716,38 +796,38 @@ fun GlobalSettingsTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(1 to "1x", 2 to "2x", 3 to "3x", 5 to "5x", -1 to "Unlimited").forEach { (mutes, label) ->
+                    listOf(1 to "1×", 2 to "2×", 3 to "3×", 5 to "5×", -1 to "Unlimited").forEach { (mutes, label) ->
                         FilterChip(
                             selected = settings.maxQuickMutes == mutes,
                             onClick = {
                                 updateSettings(settings.copy(maxQuickMutes = mutes))
                             },
-                            label = { Text(label, fontSize = 11.sp) },
+                            label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = PrimaryBlue,
                                 selectedLabelColor = TextWhite,
                                 containerColor = CardBackground,
-                                labelColor = TextMuted
+                                labelColor = TextSecondary
                             )
                         )
                     }
                 }
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 12.dp))
 
-                // Mission Inactivity Time Limit
+                // Idle timeout
                 Text(
-                    text = "Mission Inactivity Time Limit:",
+                    text = "Idle timeout",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextWhite
                 )
                 Text(
-                    text = "If no touch is detected for X seconds, siren unmutes at 100% volume",
-                    fontSize = 11.sp,
-                    color = TextMuted
+                    text = "Unmutes the alarm if no touch happens within this time.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -763,12 +843,12 @@ fun GlobalSettingsTab(
                             onClick = {
                                 updateSettings(settings.copy(missionTimeLimitSeconds = sec))
                             },
-                            label = { Text("${sec}s", fontSize = 11.sp) },
+                            label = { Text("${sec}s", fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = PrimaryBlue,
                                 selectedLabelColor = TextWhite,
                                 containerColor = CardBackground,
-                                labelColor = TextMuted
+                                labelColor = TextSecondary
                             )
                         )
                     }
@@ -776,112 +856,107 @@ fun GlobalSettingsTab(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // 2. Essential Permissions Checklist
+        // Permissions Section
         Text(
-            text = "Essential Permissions Checklist",
+            text = "Permissions",
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = VividCyan,
-            modifier = Modifier.padding(vertical = 6.dp)
+            fontWeight = FontWeight.SemiBold,
+            color = TextSecondary,
+            modifier = Modifier.padding(bottom = 8.dp)
         )
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider),
             colors = CardDefaults.cardColors(containerColor = DarkSurface)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                // Exact Alarms
                 PermissionCheckRow(
-                    title = "Exact Alarms Schedule",
-                    subtitle = "Guarantees alarms fire on the exact millisecond",
+                    title = "Exact alarms",
+                    subtitle = "Rings on the exact minute you set.",
                     isGranted = hasExactAlarm,
                     onGrantClick = { PermissionStatusHelper.requestExactAlarm(context) }
                 )
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
 
-                // Notifications Permission
                 PermissionCheckRow(
-                    title = "Alarm & Wake-Up Notifications",
-                    subtitle = "Required for alarm alerts and Wake-Up Check confirmations",
+                    title = "Notifications",
+                    subtitle = "Required for alarm and Wake-Up Check alerts.",
                     isGranted = hasNotifications,
                     onGrantClick = { PermissionStatusHelper.openNotificationSettings(context) }
                 )
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
 
                     PermissionCheckRow(
-                        title = "Full-Screen Lockscreen Alerts",
-                        subtitle = "Allows alarms & wake-up checks to wake and cover the lockscreen",
+                        title = "Full-screen alerts",
+                        subtitle = "Shows alarms over the lock screen.",
                         isGranted = canFullScreenIntent,
                         onGrantClick = { PermissionStatusHelper.requestFullScreenIntentPermission(context) }
                     )
                 }
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
 
-                // Battery Optimization
                 PermissionCheckRow(
-                    title = "Unrestricted Battery Mode",
-                    subtitle = "Prevents Android OEM task-killers from putting alarms to sleep",
+                    title = "Unrestricted battery",
+                    subtitle = "Stops the system from killing scheduled alarms.",
                     isGranted = isIgnoringBattery,
                     onGrantClick = { PermissionStatusHelper.requestIgnoreBatteryOptimizations(context) }
                 )
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
 
-                // Draw Over Other Apps
                 PermissionCheckRow(
-                    title = "Display Over Other Apps (Overlay)",
-                    subtitle = "Displays full-screen alarm & wake-up check immediately over any screen",
+                    title = "Display over other apps",
+                    subtitle = "Opens missions directly over any screen.",
                     isGranted = canDrawOverlays,
                     onGrantClick = { PermissionStatusHelper.requestOverlayPermission(context) }
                 )
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
 
-                // Accessibility Shield Service
                 PermissionCheckRow(
-                    title = "Alarm Shield (Accessibility Service)",
-                    subtitle = "Blocks force-stop and power-off evasion while an alarm is ringing",
+                    title = "Alarm Shield (Accessibility)",
+                    subtitle = "Blocks force-stop and uninstall while ringing.",
                     isGranted = isAccessibilityEnabled,
                     onGrantClick = { PermissionStatusHelper.openAccessibilitySettings(context) }
                 )
 
-                HorizontalDivider(color = CardBackground, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = AlarmyDivider, modifier = Modifier.padding(vertical = 8.dp))
 
-                // Device Admin
                 PermissionCheckRow(
-                    title = "Device Admin (Prevent Uninstall)",
-                    subtitle = "Blocks uninstalling the app while an alarm is ringing",
+                    title = "Device Admin (Prevent uninstall)",
+                    subtitle = "Blocks deleting Fo2 while alarms are active.",
                     isGranted = isDeviceAdmin,
-                    onGrantClick = { PermissionStatusHelper.requestDeviceAdmin(context) }
+                    onGrantClick = { launchDeviceAdminActivation() }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // 3. 2-Step Restricted Settings & Accessibility Guide (Android 13+)
+        // Restricted settings guide
         Text(
-            text = "2-Step Restricted Settings & Accessibility Guide",
+            text = "Restricted settings guide",
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = VividCyan,
-            modifier = Modifier.padding(vertical = 6.dp)
+            fontWeight = FontWeight.SemiBold,
+            color = TextSecondary,
+            modifier = Modifier.padding(bottom = 8.dp)
         )
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,
-                if (isAccessibilityEnabled) EmeraldGreen.copy(alpha = 0.5f) else CardBackground
+                if (isAccessibilityEnabled) EmeraldGreen.copy(alpha = 0.5f) else AlarmyDivider
             )
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -891,22 +966,22 @@ fun GlobalSettingsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Android 13/14/15 Sideload Protection",
+                        text = "Android 13+ sideload unlock",
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextWhite
                     )
                     if (isAccessibilityEnabled) {
                         Surface(
-                            color = Color(0xFF00E676).copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(6.dp)
+                            color = EmeraldGreen.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "SHIELD ACTIVE",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF00E676),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                text = "Active",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -914,55 +989,47 @@ fun GlobalSettingsTab(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isAccessibilityEnabled) {
-                        "Alarm Shield Accessibility Service is enabled and protecting your alarms!"
+                        "Alarm Shield is active and protecting your alarms."
                     } else {
-                        "If Android shows 'Restricted setting' when enabling the Accessibility Service, follow these two simple steps:"
+                        "If Android shows Restricted setting, complete steps 1 and 2."
                     },
                     fontSize = 12.sp,
-                    color = if (isAccessibilityEnabled) EmeraldGreen else TextMuted
+                    color = if (isAccessibilityEnabled) EmeraldGreen else TextSecondary
                 )
 
                 if (!isAccessibilityEnabled) {
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Step 1
                     OutlinedButton(
                         onClick = { PermissionStatusHelper.openAppDetails(context) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = VividCyan)
                     ) {
-                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Step 1: Open App Info (Tap 3 dots → Allow restricted settings)", fontSize = 12.sp)
+                        Text("1. Open App Info (⋮ → Allow restricted settings)", fontSize = 12.sp)
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Step 2
                     OutlinedButton(
                         onClick = { PermissionStatusHelper.openAccessibilitySettings(context) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = VividCyan)
                     ) {
-                        Icon(Icons.Default.Accessibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Step 2: Open Accessibility Settings (Turn On Alarm Shield)", fontSize = 12.sp)
+                        Text("2. Open Accessibility (Turn on Alarm Shield)", fontSize = 12.sp)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Button(
                     onClick = onTestShield,
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextWhite)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Test Alarm Shield Protection Now", color = TextWhite, fontWeight = FontWeight.Bold)
+                    Text("Test alarm shield", color = TextWhite, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1034,19 +1101,19 @@ fun PermissionCheckRow(
                 onClick = onGrantClick,
                 colors = ButtonDefaults.textButtonColors(contentColor = VividCyan)
             ) {
-                Text("Grant", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Allow", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         } else {
             Surface(
-                color = Color(0xFF00E676).copy(alpha = 0.15f),
-                shape = RoundedCornerShape(6.dp)
+                color = EmeraldGreen.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = "ACTIVE",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF00E676),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    text = "Active",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldGreen,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }

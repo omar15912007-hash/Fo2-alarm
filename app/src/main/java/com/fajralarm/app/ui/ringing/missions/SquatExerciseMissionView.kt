@@ -179,15 +179,15 @@ fun SquatExerciseMissionView(
                 Text(
                     text = "${(safeTarget - currentSquats).coerceAtLeast(0)}",
                     fontSize = 64.sp,
-                    fontWeight = FontWeight.Black,
-                    color = TextWhite
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextWhite,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
                 Text(
-                    text = "SQUATS LEFT",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = VividCyan,
-                    letterSpacing = 1.sp
+                    text = "squats left",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
                 )
             }
         }

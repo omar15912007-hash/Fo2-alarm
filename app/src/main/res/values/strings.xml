@@ -2,4 +2,6 @@
     <string name="app_name">Fo2</string>
     <string name="app_tagline">Fo2 men el noom!</string>
     <string name="accessibility_service_description">Guards Fo2 alarm against being force-stopped or bypassed before the wake-up mission is completed.</string>
+    <string name="device_admin_label">Fo2 Prevent Uninstall</string>
+    <string name="device_admin_description">Protects Fo2 from being uninstalled so active alarms cannot be bypassed.</string>
 </resources>

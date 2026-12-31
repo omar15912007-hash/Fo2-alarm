@@ -2,6 +2,7 @@ package com.fajralarm.app
 
 import com.fajralarm.app.data.AlarmHistoryRecord
 import com.fajralarm.app.data.AlarmModel
+import com.fajralarm.app.data.AppGlobalSettings
 import com.fajralarm.app.data.MissionType
 import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
@@ -267,5 +268,12 @@ class AlarmLogicTest {
         }
         val formatted = formatNextAlarmDateTime(tomorrowCal.timeInMillis, nowCal.timeInMillis)
         assertTrue("Expected Tomorrow label, got: $formatted", formatted.startsWith("Tomorrow, "))
+    }
+
+    @Test
+    fun appGlobalSettings_restrictedSettingsGateDefaultsTrueForUpgrades() {
+        assertTrue(AppGlobalSettings().isRestrictedSettingsGateRequired())
+        assertTrue(AppGlobalSettings(requireRestrictedSettingsGate = null).isRestrictedSettingsGateRequired())
+        assertFalse(AppGlobalSettings(requireRestrictedSettingsGate = false).isRestrictedSettingsGateRequired())
     }
 }

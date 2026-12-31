@@ -6,7 +6,9 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -95,15 +97,38 @@ class MainActivity : ComponentActivity() {
             FajrAlarmTheme {
                 var alarms by remember { mutableStateOf(repository.getAllAlarms()) }
                 var pendingWakeUpChecks by remember { mutableStateOf(repository.getPendingWakeUpChecks()) }
+                var globalSettings by remember { mutableStateOf(repository.getGlobalSettings()) }
                 var currentTab by remember { mutableStateOf(MainTab.ALARMS) }
                 var activeScreen by remember { mutableStateOf<AppScreenState>(AppScreenState.Main) }
                 var startupUpdateManifest by remember { mutableStateOf<UpdateManifest?>(null) }
                 var showOnboarding by remember { mutableStateOf(!repository.hasCompletedOnboarding()) }
+                val permissionTick = rememberPermissionRefreshTick()
+                var gateManualTick by remember { mutableIntStateOf(0) }
+                val gateTick = permissionTick + gateManualTick
+
+                val isAccessibilityActive = remember(gateTick) {
+                    PermissionStatusHelper.isAccessibilityServiceEnabled(this@MainActivity)
+                }
+                val isDeviceAdminActive = remember(gateTick) {
+                    PermissionStatusHelper.isDeviceAdminActive(this@MainActivity)
+                }
+                val mustBlockForRestrictedSettings =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        globalSettings.isRestrictedSettingsGateRequired() &&
+                        !isAccessibilityActive
+
+                val gateDeviceAdminLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) {
+                    gateManualTick++
+                }
 
                 DisposableEffect(Unit) {
                     onAppResume = {
                         alarms = repository.getAllAlarms()
                         pendingWakeUpChecks = repository.getPendingWakeUpChecks()
+                        globalSettings = repository.getGlobalSettings()
+                        gateManualTick++
                     }
                     onDispose {
                         onAppResume = null
@@ -115,6 +140,26 @@ class MainActivity : ComponentActivity() {
                     if (updateResult is UpdateState.UpdateAvailable) {
                         startupUpdateManifest = updateResult.manifest
                     }
+                }
+
+                if (mustBlockForRestrictedSettings) {
+                    RestrictedSettingsGateScreen(
+                        isAccessibilityActive = isAccessibilityActive,
+                        isDeviceAdminActive = isDeviceAdminActive,
+                        onOpenAppInfo = { PermissionStatusHelper.openAppDetails(this@MainActivity) },
+                        onOpenAccessibility = { PermissionStatusHelper.openAccessibilitySettings(this@MainActivity) },
+                        onActivateDeviceAdmin = {
+                            runCatching {
+                                gateDeviceAdminLauncher.launch(
+                                    PermissionStatusHelper.buildDeviceAdminIntent(this@MainActivity)
+                                )
+                            }.onFailure {
+                                PermissionStatusHelper.openDeviceAdminSettings(this@MainActivity)
+                            }
+                        },
+                        onOpenDeviceAdminList = { PermissionStatusHelper.openDeviceAdminSettings(this@MainActivity) }
+                    )
+                    return@FajrAlarmTheme
                 }
 
                 AnimatedContent(
@@ -344,7 +389,11 @@ class MainActivity : ComponentActivity() {
                                             MainTab.SETTINGS -> {
                                                 GlobalSettingsTab(
                                                     repository = repository,
-                                                    onTestShield = { testAlarmNow(alarms.firstOrNull()) }
+                                                    onTestShield = { testAlarmNow(alarms.firstOrNull()) },
+                                                    onSettingsChanged = {
+                                                        globalSettings = repository.getGlobalSettings()
+                                                        gateManualTick++
+                                                    }
                                                 )
                                             }
                                         }
@@ -937,64 +986,50 @@ fun FirstTimeOnboardingDialog(
                     Text(
                         text = "Welcome to Fo2",
                         fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextWhite,
                         textAlign = TextAlign.Center
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Mission-based alarm to wake up on time",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = AlarmyRed,
+                        text = "Alarm app that stops only after you finish a mission.",
+                        fontSize = 13.sp,
+                        color = TextSecondary,
                         textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    OnboardingPillar(
-                        icon = Icons.Default.Extension,
-                        title = "Wake-Up Missions",
-                        desc = "Solve Math, Shake, Memory, Typing, Walk, or Squat missions to silence the alarm."
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OnboardingPillar(
-                        icon = Icons.Default.Shield,
-                        title = "Anti-Cheat Protection",
-                        desc = "Volume lock and screen shield prevent accidentally turning off your alarm."
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = "Essential Permissions",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextSecondary,
+                        text = "Permissions",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextWhite,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     OnboardingPermissionRow(
-                        title = "Exact Alarms Schedule",
-                        desc = "Ensures alarms ring on the exact second.",
+                        title = "Exact alarms",
+                        desc = "Ring on the exact minute you set.",
                         isGranted = hasExactAlarm,
                         onClick = { PermissionStatusHelper.requestExactAlarm(context) }
                     )
                     OnboardingPermissionRow(
-                        title = "Alarm Notifications",
-                        desc = "Required for alarm and Wake-Up Check alerts.",
+                        title = "Notifications",
+                        desc = "Show ringing controls and Wake-Up Check.",
                         isGranted = hasNotifications,
                         onClick = { PermissionStatusHelper.openNotificationSettings(context) }
                     )
                     OnboardingPermissionRow(
-                        title = "Unrestricted Battery Mode",
-                        desc = "Prevents background killer from stopping alarms.",
+                        title = "Unrestricted battery",
+                        desc = "Keep scheduled alarms alive in the background.",
                         isGranted = isIgnoringBattery,
                         onClick = { PermissionStatusHelper.requestIgnoreBatteryOptimizations(context) }
                     )
                     OnboardingPermissionRow(
-                        title = "Display Over Other Apps",
-                        desc = "Launches full-screen mission over lockscreen.",
+                        title = "Display over other apps",
+                        desc = "Open missions over the lock screen.",
                         isGranted = canDrawOverlays,
                         onClick = { PermissionStatusHelper.requestOverlayPermission(context) }
                     )
@@ -1006,17 +1041,17 @@ fun FirstTimeOnboardingDialog(
                 Button(
                     onClick = onComplete,
                     interactionSource = startOnboardingInteraction,
-                    colors = ButtonDefaults.buttonColors(containerColor = AlarmyRed),
-                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AlarmyBlue),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .bouncyPress(startOnboardingInteraction)
                 ) {
                     Text(
-                        text = "Get Started",
+                        text = "Continue",
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextWhite
                     )
                 }
@@ -1026,32 +1061,231 @@ fun FirstTimeOnboardingDialog(
 }
 
 @Composable
-private fun OnboardingPillar(
-    icon: ImageVector,
-    title: String,
-    desc: String
+fun RestrictedSettingsGateScreen(
+    isAccessibilityActive: Boolean,
+    isDeviceAdminActive: Boolean,
+    onOpenAppInfo: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onActivateDeviceAdmin: () -> Unit,
+    onOpenDeviceAdminList: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(AlarmyBackground, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
+    Scaffold(containerColor = AlarmyBackground) { innerPadding ->
+        Column(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(AlarmyRedSoft),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(icon, contentDescription = null, tint = AlarmyRed, modifier = Modifier.size(20.dp))
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextWhite)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(desc, fontSize = 11.sp, color = TextSecondary, lineHeight = 15.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TwinBellAlarmClockLogo(size = 76.dp, isRinging = false)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Setup required",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextWhite,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Android blocks alarm protection for apps installed outside Google Play. Complete steps 1 and 2 to unlock Fo2.",
+                        fontSize = 13.sp,
+                        color = TextSecondary,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                // Step 1 — Allow restricted settings (real sequential step)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = AlarmyCard,
+                    border = BorderStroke(1.dp, AlarmyDivider),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "1. Allow restricted settings",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextWhite
+                        )
+                        Text(
+                            text = "If the option isn't visible yet, tap Open Accessibility once and select Fo2 first. Then open App Info, tap the menu (⋮) in the top right, and select Allow restricted settings.",
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            lineHeight = 18.sp
+                        )
+                        OutlinedButton(
+                            onClick = onOpenAppInfo,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, AlarmyBlue.copy(alpha = 0.6f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyTeal),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open App Info", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                // Step 2 — Turn on Alarm Shield (verifies unlock)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = AlarmyCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isAccessibilityActive) EmeraldGreen.copy(alpha = 0.6f) else AlarmyDivider
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "2. Turn on Alarm Shield",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextWhite
+                            )
+                            Surface(
+                                color = if (isAccessibilityActive) EmeraldGreen.copy(alpha = 0.16f) else AmberWarning.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isAccessibilityActive) "Active" else "Required",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isAccessibilityActive) EmeraldGreen else AmberWarning,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Open Accessibility, go to Downloaded apps, and turn on Alarm Shield (Anti-Dismissal). Fo2 unlocks automatically once enabled.",
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            lineHeight = 18.sp
+                        )
+                        Button(
+                            onClick = onOpenAccessibility,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AlarmyBlue),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open Accessibility", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
+                        }
+                    }
+                }
+
+                // Step 3 — Recommended Prevent Uninstall (Device Admin)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = AlarmyCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDeviceAdminActive) EmeraldGreen.copy(alpha = 0.6f) else AlarmyDivider
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "3. Prevent uninstall",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextWhite
+                            )
+                            Surface(
+                                color = if (isDeviceAdminActive) EmeraldGreen.copy(alpha = 0.16f) else AlarmySurfaceElevated,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isDeviceAdminActive) "Active" else "Recommended",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDeviceAdminActive) EmeraldGreen else TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Blocks deleting Fo2 so active alarms cannot be bypassed.",
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            lineHeight = 18.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onActivateDeviceAdmin,
+                                enabled = !isDeviceAdminActive,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, if (isDeviceAdminActive) EmeraldGreen.copy(alpha = 0.4f) else AlarmyBlue.copy(alpha = 0.6f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextWhite),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = if (isDeviceAdminActive) "Device Admin active" else "Activate Device Admin",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (!isDeviceAdminActive) {
+                                TextButton(onClick = onOpenDeviceAdminList) {
+                                    Text("System list", fontSize = 12.sp, color = AlarmyTeal)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = AlarmySurfaceElevated,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isAccessibilityActive) {
+                        "Alarm Shield is active. Unlocking Fo2..."
+                    } else {
+                        "Waiting for Alarm Shield. Fo2 unlocks automatically."
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isAccessibilityActive) EmeraldGreen else TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                )
+            }
         }
     }
 }
@@ -1082,8 +1316,8 @@ private fun OnboardingPermissionRow(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Column {
-                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
-                Text(desc, fontSize = 10.sp, color = TextMuted)
+                Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextWhite)
+                Text(desc, fontSize = 11.sp, color = TextMuted)
             }
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -1092,20 +1326,20 @@ private fun OnboardingPermissionRow(
                 onClick = onClick,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyRed),
-                border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f))
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyTeal),
+                border = BorderStroke(1.dp, AlarmyBlue.copy(alpha = 0.5f))
             ) {
-                Text("Grant", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Allow", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         } else {
             Surface(
                 color = EmeraldGreen.copy(alpha = 0.15f),
-                shape = RoundedCornerShape(6.dp)
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = "ACTIVE",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "Active",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = EmeraldGreen,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )

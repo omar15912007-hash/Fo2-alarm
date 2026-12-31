@@ -171,15 +171,15 @@ fun ShakeMissionView(
                 Text(
                     text = "$shakesRemaining",
                     fontSize = 64.sp,
-                    fontWeight = FontWeight.Black,
-                    color = TextWhite
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextWhite,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
                 Text(
-                    text = "SHAKES LEFT",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = VividCyan,
-                    letterSpacing = 1.sp
+                    text = "shakes left",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
                 )
             }
         }

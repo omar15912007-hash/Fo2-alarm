@@ -192,15 +192,15 @@ fun WalkStepsMissionView(
                 Text(
                     text = "${(safeTarget - currentSteps).coerceAtLeast(0)}",
                     fontSize = 64.sp,
-                    fontWeight = FontWeight.Black,
-                    color = TextWhite
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextWhite,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
                 Text(
-                    text = "STEPS REMAINING",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = VividCyan,
-                    letterSpacing = 1.sp
+                    text = "steps left",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
                 )
             }
         }

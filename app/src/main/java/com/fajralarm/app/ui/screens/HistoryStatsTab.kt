@@ -93,139 +93,113 @@ fun HistoryStatsTab(repository: AlarmRepository) {
             .fillMaxSize()
             .padding(16.dp)
     ) {
-        // Top Header
+        // Top Header (clean typographic, U11/U3)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
+                .statusBarsPadding()
+                .padding(top = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(PrimaryBlue),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.BarChart,
-                        contentDescription = null,
-                        tint = TextWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "Morning",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextWhite
-                    )
-                    Text(
-                        text = "Your wake-up consistency & logs",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                }
-            }
+            Text(
+                text = "Morning",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextWhite
+            )
 
             if (history.isNotEmpty()) {
-                IconButton(onClick = {
+                TextButton(onClick = {
                     repository.clearHistory()
                     history = emptyList()
                 }) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = "Clear", tint = TextMuted)
+                    Text("Clear", fontSize = 13.sp, color = TextSecondary)
                 }
             }
         }
 
-        // Stats Cards Row
+        // Stats Cards Row (U19/U3/U18: uniform 16dp radius, tnum, no filler captions)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Success Rate Card
             Card(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.3f))
+                border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Success Rate", fontSize = 11.sp, color = TextMuted)
+                    Text("Success", fontSize = 12.sp, color = TextSecondary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "$successRate%",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AlarmyRed
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AlarmyBlue,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
-                    Text("On-time wakeups", fontSize = 10.sp, color = EmeraldGreen)
                 }
             }
 
-            // Avg Wake-up Time Card
             Card(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CardBackground)
+                border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Avg Solve Speed", fontSize = 11.sp, color = TextMuted)
+                    Text("Avg solve", fontSize = 12.sp, color = TextSecondary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "${avgSolveSeconds}s",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Black,
-                        color = TextWhite
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextWhite,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
-                    Text("Fast responsiveness", fontSize = 10.sp, color = TextMuted)
                 }
             }
 
-            // Streak Card
             Card(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CardBackground)
+                border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Active Streak", fontSize = 11.sp, color = TextMuted)
+                    Text("Streak", fontSize = 12.sp, color = TextSecondary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.LocalFireDepartment,
                             contentDescription = null,
                             tint = AmberWarning,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "${streakDays}d",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black,
-                            color = AmberWarning
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberWarning,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                         )
                     }
-                    Text("Days in a row", fontSize = 10.sp, color = TextMuted)
                 }
             }
         }
 
         // Logs Header
         Text(
-            text = "Alarm Logs (${history.size})",
+            text = "Alarm logs (${history.size})",
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = SoftBlue,
-            modifier = Modifier.padding(vertical = 6.dp)
+            fontWeight = FontWeight.SemiBold,
+            color = TextSecondary,
+            modifier = Modifier.padding(vertical = 8.dp)
         )
 
         if (history.isEmpty()) {
@@ -240,18 +214,20 @@ fun HistoryStatsTab(repository: AlarmRepository) {
                         imageVector = Icons.Default.History,
                         contentDescription = null,
                         tint = TextMuted.copy(alpha = 0.5f),
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(44.dp)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "No alarm logs recorded yet.",
-                        fontSize = 14.sp,
-                        color = TextMuted
+                        text = "No alarm logs yet",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextWhite
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Completed missions will appear here.",
-                        fontSize = 12.sp,
-                        color = TextMuted.copy(alpha = 0.7f)
+                        text = "Completed alarms appear here.",
+                        fontSize = 13.sp,
+                        color = TextSecondary
                     )
                 }
             }

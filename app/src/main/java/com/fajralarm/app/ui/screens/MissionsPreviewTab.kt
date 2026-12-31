@@ -63,38 +63,38 @@ fun MissionsPreviewTab() {
     val missions = listOf(
         MissionPreviewItem(
             MissionType.MATH,
-            "Math Problems",
-            "Solve equations from 1-digit addition to multi-step arithmetic.",
+            "Math",
+            "Solve arithmetic problems before dismissing.",
             Icons.Default.Calculate
         ),
         MissionPreviewItem(
             MissionType.SHAKE,
-            "Shake Phone",
-            "Shake your phone vigorously using accelerometer detection.",
+            "Shake",
+            "Shake the phone to reach your target count.",
             Icons.Default.Vibration
         ),
         MissionPreviewItem(
             MissionType.MEMORY_MATRIX,
-            "Memory Matrix",
-            "Memorize and tap glowing blue tile patterns on 3x3, 4x4, or 5x5 grids.",
+            "Memory",
+            "Repeat highlighted tile patterns on a grid.",
             Icons.Default.Psychology
         ),
         MissionPreviewItem(
             MissionType.TYPING,
-            "Typing Affirmations",
-            "Type wake-up affirmations and quotes accurately.",
+            "Typing",
+            "Type your wake-up phrase accurately.",
             Icons.Default.Keyboard
         ),
         MissionPreviewItem(
             MissionType.STEPS,
-            "Walk Steps Mission",
-            "Hardware step detector with cadence validation (no fast shaking).",
+            "Walk steps",
+            "Walk with steady steps to dismiss.",
             Icons.AutoMirrored.Filled.DirectionsWalk
         ),
         MissionPreviewItem(
             MissionType.SQUAT,
-            "Squat Exercise Mission",
-            "Vertical body movement detection with mandatory 800ms cooldown.",
+            "Squat",
+            "Complete full squats with cooldown check.",
             Icons.Default.FitnessCenter
         )
     )
@@ -102,52 +102,27 @@ fun MissionsPreviewTab() {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .padding(16.dp)
     ) {
-        // Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(PrimaryBlue),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Extension,
-                    contentDescription = null,
-                    tint = TextWhite,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Missions & Preview",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextWhite
-                )
-                Text(
-                    text = "Test any wake-up mission instantly",
-                    fontSize = 12.sp,
-                    color = VividCyan
-                )
-            }
-        }
+        // Header (clean typographic, U11/U3)
+        Text(
+            text = "Missions",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextWhite,
+            modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
+        )
 
-        // Dedicated Sound & Siren Library Test Card
+        // Sound library card
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp)
+                .padding(bottom = 16.dp)
                 .clickable { showSoundLibrary = true },
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
-            border = androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryBlue.copy(alpha = 0.6f))
+            border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider)
         ) {
             Row(
                 modifier = Modifier
@@ -156,62 +131,40 @@ fun MissionsPreviewTab() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(PrimaryBlue.copy(alpha = 0.25f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = null,
-                            tint = VividCyan,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Ringtone & Siren Library",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextWhite
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Preview ${SoundCatalog.builtInSounds.size} non-musical alarm sounds & add your own",
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = TextSecondary
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Alarm sounds",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextWhite
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${SoundCatalog.builtInSounds.size} built-in sounds and custom audio",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Button(
+                OutlinedButton(
                     onClick = { showSoundLibrary = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.width(76.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyTeal),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyBlue.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.width(72.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextWhite, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Try", fontSize = 12.sp, color = TextWhite)
+                    Text("Open", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
         Text(
-            text = "Mission Library",
+            text = "Preview",
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = TextSecondary,
             modifier = Modifier.padding(bottom = 8.dp)
         )
@@ -226,9 +179,9 @@ fun MissionsPreviewTab() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { launchMissionPreview(item.type) },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CardBackground)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AlarmyDivider)
                 ) {
                     Row(
                         modifier = Modifier
@@ -241,33 +194,24 @@ fun MissionsPreviewTab() {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(PrimaryBlue.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = null,
-                                    tint = VividCyan,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = VividCyan,
+                                modifier = Modifier.size(22.dp)
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.title,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = TextWhite
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = item.subtitle,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 17.sp,
+                                    fontSize = 12.sp,
                                     color = TextSecondary
                                 )
                             }
@@ -278,13 +222,11 @@ fun MissionsPreviewTab() {
                         Button(
                             onClick = { launchMissionPreview(item.type) },
                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.width(76.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.width(72.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextWhite, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Try", fontSize = 12.sp, color = TextWhite)
+                            Text("Test", fontSize = 12.sp, color = TextWhite, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

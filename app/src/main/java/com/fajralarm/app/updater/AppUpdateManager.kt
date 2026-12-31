@@ -278,11 +278,11 @@ fun GlassmorphicUpdateDialog(
         }
     }) {
         Card(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent),
             modifier = Modifier
                 .fillMaxWidth()
-                .glassDialog()
+                .glassDialog(shape = RoundedCornerShape(16.dp))
         ) {
             Column(
                 modifier = Modifier
@@ -310,9 +310,9 @@ fun GlassmorphicUpdateDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Update Available",
+                    text = "Update available",
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = TextWhite,
                     textAlign = TextAlign.Center
                 )
@@ -354,9 +354,9 @@ fun GlassmorphicUpdateDialog(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "What's New:",
+                            text = "What's new",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = SoftBlue
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -482,9 +482,9 @@ fun GlassmorphicUpdateDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = when {
-                                downloadedFile != null -> "Install Now"
+                                downloadedFile != null -> "Install"
                                 isDownloading -> "Downloading..."
-                                else -> "Update Now"
+                                else -> "Update"
                             },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,

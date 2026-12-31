@@ -61,20 +61,17 @@ fun Modifier.glassDialog(
     .border(1.dp, borderGradient, shape)
 
 /**
- * Subtle tactile spring press feedback for Material3 Buttons / FABs.
+ * Crisp tactile press feedback (120ms ease-out, U20).
  */
 @Composable
 fun Modifier.bouncyPress(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.96f
+    pressedScale: Float = 0.98f
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "bouncyScale"
     )
     return this.graphicsLayer {
@@ -84,12 +81,12 @@ fun Modifier.bouncyPress(
 }
 
 /**
- * Subtle tactile spring click modifier for cards and day chips.
+ * Crisp tactile click modifier for cards and day chips.
  */
 @Composable
 fun Modifier.bouncyClickable(
     enabled: Boolean = true,
-    pressedScale: Float = 0.96f,
+    pressedScale: Float = 0.98f,
     onClick: () -> Unit
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
@@ -104,7 +101,7 @@ fun Modifier.bouncyClickable(
 }
 
 /**
- * Alarmy Crimson Red progress bar.
+ * Solid Electric Blue progress bar (U17, U20).
  */
 @Composable
 fun GlowingGradientProgressBar(
@@ -116,7 +113,7 @@ fun GlowingGradientProgressBar(
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "glowingProgress"
     )
 
@@ -133,7 +130,7 @@ fun GlowingGradientProgressBar(
                     .fillMaxWidth(animatedProgress)
                     .fillMaxHeight()
                     .clip(shape)
-                    .background(CyanGlowGradient)
+                    .background(AlarmyBlue)
             )
         }
     }
@@ -160,8 +157,8 @@ fun PulsingNeonAura(
     )
 
     val auraAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.16f,
-        targetValue = 0.45f,
+        initialValue = 0.10f,
+        targetValue = 0.28f,
         animationSpec = infiniteRepeatable(
             animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse

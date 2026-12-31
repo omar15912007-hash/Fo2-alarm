@@ -168,19 +168,6 @@ fun MemoryMatrixMissionView(
             }
         }
 
-        // Subtitle Card
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alarmyCard(shape = RoundedCornerShape(16.dp)),
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-        ) {
-            Text(
-                text = "Recalling tile patterns activates the prefrontal cortex, stimulating rapid morning awakeness.",
-                fontSize = 12.sp,
-                color = TextMuted,
-                modifier = Modifier.padding(14.dp)
-            )
-        }
+        Spacer(modifier = Modifier.height(1.dp))
     }
 }

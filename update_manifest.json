@@ -1,7 +1,7 @@
 {
-  "latestVersionCode": 8,
-  "latestVersionName": "1.0.7",
-  "releaseNotes": "Fo2 v1.0.7 - إصلاح شامل لميزة Wake-Up Check (حفظ الحالة بعد إعادة التشغيل، عدّاد زمني مرتبط بالوقت الحقيقي، قناة إشعارات تتجاوز وضع عدم الإزعاج، إشعار مستقل لكل منبه، بانر تأكيد حي في الرئيسية وزر تجربة 15 ثانية). إصلاح إعادة ضبط المهام وحفظ الصوت/الاهتزاز، تحسين تحديث GitHub OTA (HTTPS + Redirects + حفظ ذري)، وإصلاح حساب Tomorrow عند نهاية السنة.",
+  "latestVersionCode": 9,
+  "latestVersionName": "1.0.8",
+  "releaseNotes": "Fo2 v1.0.8 - شاشة إلزامية واضحة لتفعيل Restricted Settings على أندرويد 13+ مع خيار للتحكم بها في الإعدادات. إصلاح تفعيل Prevent Uninstall (Device Admin) مع Switch مباشر في Anti-Cheat وتقوية درع Accessibility. أيقونة ولوجو جديدان مصممان بـ VectorCraft و PhotoCraft بنفس ألوان الأسود والأزرق الكهربائي، وتنظيف شامل للواجهة والنصوص (frontend-design + unslop-ui).",
   "isForceUpdate": false,
-  "apkDownloadUrl": "https://github.com/omar15912007-hash/Fo2-alarm/releases/download/v1.0.7/Alarm.apk"
+  "apkDownloadUrl": "https://github.com/omar15912007-hash/Fo2-alarm/releases/download/v1.0.8/Alarm.apk"
 }

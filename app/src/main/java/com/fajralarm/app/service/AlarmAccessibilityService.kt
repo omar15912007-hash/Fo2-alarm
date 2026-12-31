@@ -14,7 +14,8 @@ class AlarmAccessibilityService : AccessibilityService() {
     private val suspiciousPackages = listOf(
         "com.android.settings",
         "com.google.android.packageinstaller",
-        "com.android.packageinstaller"
+        "com.android.packageinstaller",
+        "com.miui.securitycenter"
     )
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -28,11 +29,13 @@ class AlarmAccessibilityService : AccessibilityService() {
 
         Log.d("ShieldAccessibility", "Event from: $packageName / $className")
 
-        // Intercept attempts to open Settings to force-stop or Power Off menu
+        // Intercept attempts to open Settings, Uninstall, Device Admin, or Power Off menu
         val isTryingToEvade = suspiciousPackages.any { packageName.contains(it) } ||
                 className.contains("GlobalActions", ignoreCase = true) || // Power menu dialog
                 className.contains("Shutdown", ignoreCase = true) ||
-                className.contains("PowerOff", ignoreCase = true)
+                className.contains("PowerOff", ignoreCase = true) ||
+                className.contains("DeviceAdmin", ignoreCase = true) ||
+                className.contains("Uninstall", ignoreCase = true)
 
         if (isTryingToEvade) {
             val now = System.currentTimeMillis()

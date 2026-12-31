@@ -690,37 +690,22 @@ fun WakeUpCheckScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = AlarmyRedSoft,
-                    border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = if (isPreview) "WAKE-UP CHECK PREVIEW" else "WAKE-UP CHECK",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AlarmyRed,
-                        letterSpacing = 1.4.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 Text(
-                    text = "Are you awake?",
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = if (isPreview) "Wake-Up Check preview" else "Are you awake?",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = TextWhite,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (alarm.label.isNotBlank()) alarm.label else "Confirm before the alarm rings again",
-                    fontSize = 14.sp,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center
-                )
+                if (alarm.label.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = alarm.label,
+                        fontSize = 14.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             Box(
@@ -732,7 +717,7 @@ fun WakeUpCheckScreen(
                     progress = { progress },
                     modifier = Modifier.fillMaxSize(),
                     strokeWidth = 10.dp,
-                    color = AlarmyRed,
+                    color = AlarmyBlue,
                     trackColor = AlarmySurfaceElevated
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -744,16 +729,9 @@ fun WakeUpCheckScreen(
                     Text(
                         text = "${remainingSeconds}s",
                         fontSize = 44.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextWhite,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-                    )
-                    Text(
-                        text = "REMAINING",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextSecondary,
-                        letterSpacing = 1.4.sp
                     )
                 }
             }
@@ -762,53 +740,36 @@ fun WakeUpCheckScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                        .alarmyCard(shape = RoundedCornerShape(16.dp)),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "Tap below before the timer ends or the alarm will ring again.",
-                            fontSize = 13.sp,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        GlowingGradientProgressBar(
-                            progress = progress,
-                            height = 6.dp
-                        )
-                    }
-                }
+                Text(
+                    text = "Tap below before time runs out or the alarm will ring again.",
+                    fontSize = 13.sp,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
 
                 val confirmInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = onConfirmAwake,
                     interactionSource = confirmInteraction,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
+                        .height(56.dp)
                         .bouncyPress(confirmInteraction)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
                         tint = AlarmyDeepBackground,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "I'm awake",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = AlarmyDeepBackground
                     )
                 }

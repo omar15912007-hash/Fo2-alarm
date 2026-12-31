@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bezelGrad" x1="18%" y1="12%" x2="84%" y2="88%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="28%" stop-color="#38BDF8" />
+      <stop offset="62%" stop-color="#2979FF" />
+      <stop offset="100%" stop-color="#124BA8" />
+    </linearGradient>
+    <linearGradient id="bezelInner" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#102042" />
+      <stop offset="100%" stop-color="#070A12" />
+    </linearGradient>
+    <linearGradient id="bellLeft" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="45%" stop-color="#2979FF" />
+      <stop offset="100%" stop-color="#104296" />
+    </linearGradient>
+    <linearGradient id="bellRight" x1="20%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="42%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#1565C0" />
+    </linearGradient>
+    <linearGradient id="footGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#124BA8" />
+    </linearGradient>
+    <linearGradient id="handGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#C8E4FF" />
+    </linearGradient>
+  </defs>
+
+  <!-- Strictly inside Android adaptive icon 66% safe zone -->
+  <g transform="translate(512, 526) scale(0.80)">
+    <!-- Bottom Angled Feet -->
+    <g fill="url(#footGrad)">
+      <path d="M -166 206 L -212 276 A 20 20 0 0 0 -178 296 L -126 226 Z" />
+      <path d="M 166 206 L 212 276 A 20 20 0 0 1 178 296 L 126 226 Z" />
+    </g>
+
+    <!-- Top Striker Stem & Crown Cap -->
+    <rect x="-14" y="-318" width="28" height="62" rx="10" fill="url(#bezelGrad)" />
+    <rect x="-48" y="-338" width="96" height="28" rx="14" fill="url(#bezelGrad)" />
+    <rect x="-32" y="-333" width="64" height="6" rx="3" fill="#E0F2FE" fill-opacity="0.55" />
+
+    <!-- Floating Left Bell -->
+    <g transform="translate(-208, -220) rotate(-38)">
+      <path d="M -108 18 A 108 98 0 0 1 108 18 L 108 24 A 18 18 0 0 1 90 42 L -90 42 A 18 18 0 0 1 -108 24 Z" fill="url(#bellLeft)" />
+      <path d="M -78 -14 A 82 70 0 0 1 28 -60" fill="none" stroke="#E0F2FE" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round" />
+    </g>
+
+    <!-- Floating Right Bell -->
+    <g transform="translate(208, -220) rotate(38)">
+      <path d="M -108 18 A 108 98 0 0 1 108 18 L 108 24 A 18 18 0 0 1 90 42 L -90 42 A 18 18 0 0 1 -108 24 Z" fill="url(#bellRight)" />
+      <path d="M -38 -58 A 82 70 0 0 1 74 -16" fill="none" stroke="#E0F2FE" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round" />
+    </g>
+
+    <!-- Bell Accent Sound Arcs -->
+    <g fill="none" stroke="#38BDF8" stroke-linecap="round">
+      <path d="M -302 -260 A 140 140 0 0 1 -248 -338" stroke-width="10" stroke-opacity="0.55" />
+      <path d="M 302 -260 A 140 140 0 0 0 248 -338" stroke-width="10" stroke-opacity="0.55" />
+    </g>
+
+    <!-- Outer Metallic Electric Blue Bezel -->
+    <circle cx="0" cy="0" r="258" fill="url(#bezelGrad)" />
+    <circle cx="0" cy="0" r="256" fill="none" stroke="#E0F2FE" stroke-opacity="0.32" stroke-width="3" />
+
+    <!-- Deep Recessed Obsidian Dial -->
+    <circle cx="0" cy="0" r="212" fill="url(#bezelInner)" />
+    <circle cx="0" cy="0" r="211" fill="none" stroke="#38BDF8" stroke-opacity="0.28" stroke-width="3" />
+    <circle cx="0" cy="0" r="192" fill="none" stroke="#2979FF" stroke-opacity="0.14" stroke-width="2" />
+
+    <!-- 12 Crisp Horological Index Ticks -->
+    <g stroke-linecap="round">
+      <line x1="0" y1="-178" x2="0" y2="-142" stroke="#E0F2FE" stroke-width="14" />
+      <line x1="178" y1="0" x2="142" y2="0" stroke="#E0F2FE" stroke-width="14" />
+      <line x1="0" y1="178" x2="0" y2="142" stroke="#E0F2FE" stroke-width="14" />
+      <line x1="-178" y1="0" x2="-142" y2="0" stroke="#E0F2FE" stroke-width="14" />
+
+      <line x1="89" y1="-154" x2="77" y2="-133" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="154" y1="-89" x2="133" y2="-77" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="154" y1="89" x2="133" y2="77" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="89" y1="154" x2="77" y2="133" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="-89" y1="154" x2="-77" y2="133" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="-154" y1="89" x2="-133" y2="77" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="-154" y1="-89" x2="-133" y2="-77" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+      <line x1="-89" y1="-154" x2="-77" y2="-133" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="8" />
+    </g>
+
+    <!-- Crisp Alarm Pointer -->
+    <g transform="rotate(145)">
+      <line x1="0" y1="18" x2="0" y2="-132" stroke="#2979FF" stroke-width="8" stroke-linecap="round" />
+    </g>
+
+    <!-- Hour Hand (10:10) -->
+    <g transform="rotate(-58)">
+      <rect x="-15" y="-114" width="30" height="128" rx="15" fill="url(#handGrad)" />
+    </g>
+
+    <!-- Minute Hand (10:10) -->
+    <g transform="rotate(52)">
+      <rect x="-12" y="-158" width="24" height="172" rx="12" fill="#FFFFFF" />
+    </g>
+
+    <!-- Center Pivot Assembly -->
+    <circle cx="0" cy="0" r="30" fill="#0A0E18" />
+    <circle cx="0" cy="0" r="24" fill="url(#bezelGrad)" />
+    <circle cx="0" cy="0" r="10" fill="#FFFFFF" />
+  </g>
+</svg>

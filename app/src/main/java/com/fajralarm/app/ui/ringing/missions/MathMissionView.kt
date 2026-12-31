@@ -156,8 +156,9 @@ fun MathMissionView(
                 Text(
                     text = problem.expression,
                     fontSize = 44.sp,
-                    fontWeight = FontWeight.Black,
-                    color = TextWhite
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextWhite,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(

@@ -217,11 +217,10 @@ fun TypingMissionView(
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "TYPE THE PHRASE BELOW",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextSecondary,
-                    letterSpacing = 1.sp
+                    text = "Type this phrase",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
