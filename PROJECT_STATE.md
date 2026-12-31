@@ -1,7 +1,7 @@
 # ⏰ Fo2 (Alarm App) - Project Architecture & State Ledger
 
 > **Last Updated:** November 11, 2026  
-> **Current Version:** `1.0.6` (`versionCode = 7`, `versionName = "1.0.6"`)  
+> **Current Version:** `1.0.7` (`versionCode = 8`, `versionName = "1.0.7"`)  
 > **Target OS:** Android 15/16 (API 35+) | **Min SDK:** Android 12 (API 31)  
 > **GitHub Repository:** `https://github.com/omar15912007-hash/Fo2-alarm`  
 > **Developer:** Egyptian Developer 🇪🇬
@@ -61,4 +61,5 @@
 - **v1.0.3:** Calibrated 3D icon safe-zone & 4x supersampled mipmaps + transparent in-app `app_logo.png` + monochrome `ic_stat_alarm.xml`, removed unused CameraX/MLKit bloat, fixed Snooze/Next Alarm/Preview/WalkSteps/Button interaction bugs, real streak computation, and unit test suite (`AlarmLogicTest`).
 - **v1.0.4:** Fixed Wake-Up Check to display a full-screen on-display countdown UI (`WakeUpCheckScreen`) with `AlarmManager.setAlarmClock` and an interactive `"I'm Awake! (أنا صاحي)"` button, eliminated infinite 1-minute alarm re-trigger loops, fixed `PARTIAL_WAKE_LOCK` crash, resolved watchdog race condition on alarm dismissal (`AlarmService.stopAlarmNow`), and overhauled the Permissions Checklist & FTUX Onboarding with `PermissionStatusHelper` + multi-stage reactive state refresh.
 - **v1.0.5:** Full Alarmy dark-mode UI layout, removed 12 musical/unused audio files leaving 17 non-musical built-in ringtones, added `SoundCatalog` with custom device ringtone import/delete (`MP3/M4A/WAV/OGG`), Typing Mission overhaul (live per-character highlight, anti-paste, `adjustResize`), and fixed core bugs across `AlarmService`, `WakeUpCheckReceiver`, `AlarmRingingActivity`, `AlarmAccessibilityService`, `WheelTimePicker`, all 6 mission views, and `GlobalSettingsTab`.
-- **v1.0.6 (Current Flagship):** Switched the UI theme to deep Black & Electric Blue (`#0A0C12` / `#131722` / `#2979FF` / `#38BDF8`) and replaced stacked AM/PM buttons in `WheelTimePicker` with an aligned scrollable/tappable `AM`/`PM` `FiniteWheel` inside the unified `60dp` selection frame.
+- **v1.0.6:** Switched the UI theme to deep Black & Electric Blue (`#0A0C12` / `#131722` / `#2979FF` / `#38BDF8`) and replaced stacked AM/PM buttons in `WheelTimePicker` with an aligned scrollable/tappable `AM`/`PM` `FiniteWheel` inside the unified `60dp` selection frame.
+- **v1.0.7 (Current Flagship):** Overhauled Wake-Up Check end-to-end (persisted `PendingWakeUpCheck` across reboots/updates, DND-bypassing alarm notification channel `v4`, per-alarm notification IDs, wall-clock synced countdown, active-ringing & stale-timeout guards, live main-screen banner with `"I'm Awake"`, and 15s preview button in `AlarmEditorScreen`). Fixed `AlarmRingingActivity.onNewIntent` progress wipeout, `MissionType.NONE` `LaunchedEffect`, `AlarmService` fade/vibrate/stop races, `AlarmAccessibilityService` extra forwarding, `Shake`/`Walk`/`Squat`/`MemoryMatrix`/`Typing` mission edge cases, `AppUpdateManager` HTTPS/redirect/throttled atomic downloads, year-boundary `Tomorrow` formatting, and `HistoryStatsTab` streak icon.

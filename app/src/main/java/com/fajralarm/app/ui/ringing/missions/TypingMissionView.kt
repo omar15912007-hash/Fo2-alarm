@@ -236,7 +236,7 @@ fun TypingMissionView(
         OutlinedTextField(
             value = userText,
             onValueChange = { newValue ->
-                if (newValue.length - userText.length > 2) {
+                if (newValue.length - userText.length > 4) {
                     pasteWarning = true
                     return@OutlinedTextField
                 }

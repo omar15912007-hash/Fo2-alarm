@@ -5,6 +5,7 @@ import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.MissionType
 import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
+import com.fajralarm.app.receiver.WakeUpCheckReceiver
 import com.fajralarm.app.ui.ringing.canSnoozeAlarm
 import com.fajralarm.app.ui.ringing.missions.computeTypingMatchStats
 import com.fajralarm.app.ui.ringing.missions.generateMathProblem
@@ -13,6 +14,7 @@ import com.fajralarm.app.ui.screens.computeActiveStreakDays
 import com.fajralarm.app.ui.screens.formatCompactRemainingTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -223,5 +225,47 @@ class AlarmLogicTest {
         )
         assertTrue(arabic.isComplete)
         assertEquals(null, arabic.firstMismatchIndex)
+    }
+
+    @Test
+    fun wakeUpCheck_shouldTriggerGuardRejectsDeletedAndDisabledAlarms() {
+        assertFalse(WakeUpCheckReceiver.shouldTriggerWakeUpCheck(null))
+        val disabled = AlarmModel(isWakeUpCheckEnabled = false)
+        assertFalse(WakeUpCheckReceiver.shouldTriggerWakeUpCheck(disabled))
+        val enabled = AlarmModel(isWakeUpCheckEnabled = true)
+        assertTrue(WakeUpCheckReceiver.shouldTriggerWakeUpCheck(enabled))
+    }
+
+    @Test
+    fun wakeUpCheck_computeRemainingCheckSeconds_tracksWallClockDeadline() {
+        val now = 1_000_000L
+        assertEquals(41, WakeUpCheckReceiver.computeRemainingCheckSeconds(now + 40_200L, now))
+        assertEquals(0, WakeUpCheckReceiver.computeRemainingCheckSeconds(now, now))
+        assertEquals(0, WakeUpCheckReceiver.computeRemainingCheckSeconds(now - 5_000L, now))
+    }
+
+    @Test
+    fun wakeUpCheck_getNotificationId_isDeterministicAndDistinct() {
+        val idA1 = WakeUpCheckReceiver.getNotificationId("alarm-alpha")
+        val idA2 = WakeUpCheckReceiver.getNotificationId("alarm-alpha")
+        val idB = WakeUpCheckReceiver.getNotificationId("alarm-beta")
+        assertEquals(idA1, idA2)
+        assertNotEquals(idA1, idB)
+        assertTrue(idA1 in 8880..(8880 + 0x0FFF))
+        assertTrue(idB in 8880..(8880 + 0x0FFF))
+    }
+
+    @Test
+    fun formatNextAlarmDateTime_handlesYearBoundaryTomorrow() {
+        val nowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 31, 23, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val tomorrowCal = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 1, 6, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val formatted = formatNextAlarmDateTime(tomorrowCal.timeInMillis, nowCal.timeInMillis)
+        assertTrue("Expected Tomorrow label, got: $formatted", formatted.startsWith("Tomorrow, "))
     }
 }

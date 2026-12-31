@@ -40,6 +40,7 @@ import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.AlarmRepository
 import com.fajralarm.app.data.MissionType
 import com.fajralarm.app.data.SoundCatalog
+import com.fajralarm.app.receiver.WakeUpCheckReceiver
 import com.fajralarm.app.service.AlarmService
 import com.fajralarm.app.ui.ringing.AlarmRingingActivity
 import com.fajralarm.app.ui.theme.*
@@ -831,6 +832,37 @@ fun AlarmEditorScreen(
                                 Icon(Icons.Default.Add, contentDescription = "Increase", tint = if (wakeUpCheckMinutes < 30) TextWhite else TextMuted)
                             }
                         }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            stopSoundPreview()
+                            val previewAlarm = buildCurrentAlarm()
+                            val checkIntent = Intent(context, AlarmRingingActivity::class.java).apply {
+                                putExtra("EXTRA_ALARM_ID", previewAlarm.id)
+                                putExtra("EXTRA_IS_WAKE_UP_CHECK", true)
+                                putExtra("EXTRA_IS_PREVIEW", true)
+                                putExtra("EXTRA_ALARM_JSON", Gson().toJson(previewAlarm))
+                                putExtra(
+                                    WakeUpCheckReceiver.EXTRA_CHECK_DEADLINE_MILLIS,
+                                    System.currentTimeMillis() + 15_000L
+                                )
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(checkIntent)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AlarmyRed),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Test Wake-Up Check (15s)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

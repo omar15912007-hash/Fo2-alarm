@@ -47,6 +47,9 @@ class AlarmAccessibilityService : AccessibilityService() {
                     if (AlarmService.activeAlarmId.isNotBlank()) {
                         putExtra("EXTRA_ALARM_ID", AlarmService.activeAlarmId)
                     }
+                    putExtra("EXTRA_IS_PREVIEW", AlarmService.activeIsPreview)
+                    putExtra("EXTRA_IS_WAKE_UP_RETRIGGER", AlarmService.activeIsWakeUpRetrigger)
+                    AlarmService.activeAlarmJson?.let { putExtra("EXTRA_ALARM_JSON", it) }
                     addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or

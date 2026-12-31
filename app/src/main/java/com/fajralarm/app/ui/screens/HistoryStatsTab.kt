@@ -199,12 +199,21 @@ fun HistoryStatsTab(repository: AlarmRepository) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Active Streak", fontSize = 11.sp, color = TextMuted)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "🔥 ${streakDays}d",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Black,
-                        color = AmberWarning
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = AmberWarning,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "${streakDays}d",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Black,
+                            color = AmberWarning
+                        )
+                    }
                     Text("Days in a row", fontSize = 10.sp, color = TextMuted)
                 }
             }

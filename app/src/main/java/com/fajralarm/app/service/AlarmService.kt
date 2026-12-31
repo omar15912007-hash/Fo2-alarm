@@ -50,7 +50,9 @@ class AlarmService : Service() {
     private var currentSoundResName: String = "siren"
     private var currentLabel: String = "Wake Up"
     private var targetVolume: Float = 1.0f
+    private var currentEffectiveVolume: Float = 1.0f
     private var currentLoudBoost: Boolean = true
+    private var currentIsVibrate: Boolean = true
     private var currentIsPreview: Boolean = false
     private var currentIsWakeUpRetrigger: Boolean = false
     private var currentAlarmJson: String? = null
@@ -72,6 +74,18 @@ class AlarmService : Service() {
             private set
 
         @Volatile
+        var activeIsPreview: Boolean = false
+            private set
+
+        @Volatile
+        var activeIsWakeUpRetrigger: Boolean = false
+            private set
+
+        @Volatile
+        var activeAlarmJson: String? = null
+            private set
+
+        @Volatile
         var isActivityInForeground = false
 
         /**
@@ -81,13 +95,10 @@ class AlarmService : Service() {
         fun stopAlarmNow(context: Context) {
             isAlarmCurrentlyRinging = false
             activeAlarmId = ""
+            activeIsPreview = false
+            activeIsWakeUpRetrigger = false
+            activeAlarmJson = null
             val appContext = context.applicationContext
-            runCatching {
-                val stopIntent = Intent(appContext, AlarmService::class.java).apply {
-                    action = ACTION_STOP_ALARM
-                }
-                appContext.startService(stopIntent)
-            }
             runCatching {
                 appContext.stopService(Intent(appContext, AlarmService::class.java))
             }
@@ -136,10 +147,15 @@ class AlarmService : Service() {
         currentSoundResName = soundResName
         currentLabel = label
         targetVolume = volume
+        currentEffectiveVolume = volume
         currentLoudBoost = isLoudBoost
+        currentIsVibrate = isVibrate
         currentIsPreview = intent.getBooleanExtra("EXTRA_IS_PREVIEW", false)
         currentIsWakeUpRetrigger = intent.getBooleanExtra("EXTRA_IS_WAKE_UP_RETRIGGER", false)
         currentAlarmJson = intent.getStringExtra("EXTRA_ALARM_JSON")
+        activeIsPreview = currentIsPreview
+        activeIsWakeUpRetrigger = currentIsWakeUpRetrigger
+        activeAlarmJson = currentAlarmJson
         isAlarmCurrentlyRinging = true
 
         // Acquire CPU WakeLock for foreground ringing duration
@@ -253,10 +269,12 @@ class AlarmService : Service() {
             if (gentleMinutes > 0) {
                 // Gentle Wake-Up: Gradually ramp up volume to configured maxVol
                 val initialVol = (maxVol * 0.05f).coerceAtLeast(0.02f)
+                currentEffectiveVolume = initialVol
                 player.setVolume(initialVol, initialVol)
                 player.start()
                 startGentleFadeIn(gentleMinutes, maxVol)
             } else {
+                currentEffectiveVolume = maxVol
                 player.setVolume(maxVol, maxVol)
                 player.start()
             }
@@ -273,6 +291,7 @@ class AlarmService : Service() {
             for (step in 1..totalSteps) {
                 delay(stepDelayMs)
                 val vol = (step.toFloat() / totalSteps.toFloat()) * maxVol
+                currentEffectiveVolume = vol
                 if (!isMuted) {
                     mediaPlayer?.setVolume(vol, vol)
                 }
@@ -326,6 +345,8 @@ class AlarmService : Service() {
 
     fun resumeAudio() {
         isMuted = false
+        gentleWakeJob?.cancel()
+        currentEffectiveVolume = targetVolume
         runCatching { loudnessEnhancer?.enabled = currentLoudBoost }
         mediaPlayer?.setVolume(targetVolume, targetVolume)
     }
@@ -333,6 +354,9 @@ class AlarmService : Service() {
     private fun stopAlarm() {
         isAlarmCurrentlyRinging = false
         activeAlarmId = ""
+        activeIsPreview = false
+        activeIsWakeUpRetrigger = false
+        activeAlarmJson = null
         currentIsPreview = false
         currentIsWakeUpRetrigger = false
         currentAlarmJson = null
@@ -396,6 +420,7 @@ class AlarmService : Service() {
                 putExtra("EXTRA_ALARM_ID", currentAlarmId)
                 putExtra("EXTRA_SOUND_RES", currentSoundResName)
                 putExtra("EXTRA_LABEL", currentLabel)
+                putExtra("EXTRA_VIBRATE", currentIsVibrate)
                 putExtra("EXTRA_VOLUME", targetVolume)
                 putExtra("EXTRA_LOUD_BOOST", currentLoudBoost)
                 putExtra("EXTRA_IS_PREVIEW", currentIsPreview)

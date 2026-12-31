@@ -39,10 +39,12 @@ fun SquatExerciseMissionView(
     val context = LocalContext.current
     val currentOnSuccess by rememberUpdatedState(onSuccess)
     val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
-    var currentSquats by remember { mutableIntStateOf(0) }
+    val safeTarget = targetCount.coerceAtLeast(1)
+    var currentSquats by remember(safeTarget) { mutableIntStateOf(0) }
     var phaseText by remember { mutableStateOf("Hold phone upright & squat down") }
+    var sensorUnavailable by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(safeTarget) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
@@ -82,8 +84,8 @@ fun SquatExerciseMissionView(
                         phaseText = "Great rep! Next squat..."
                         currentOnUserInteraction()
 
-                        if (currentSquats + 1 >= targetCount) {
-                            currentSquats = targetCount
+                        if (currentSquats + 1 >= safeTarget) {
+                            currentSquats = safeTarget
                             hasCompleted = true
                             phaseText = "Mission Complete!"
                             currentOnSuccess()
@@ -99,6 +101,9 @@ fun SquatExerciseMissionView(
 
         if (accelerometer != null) {
             sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        } else {
+            sensorUnavailable = true
+            phaseText = "Accelerometer sensor unavailable on this device."
         }
 
         onDispose {
@@ -107,7 +112,7 @@ fun SquatExerciseMissionView(
     }
 
     val progress by animateFloatAsState(
-        targetValue = (currentSquats.toFloat() / targetCount.toFloat()).coerceIn(0f, 1f),
+        targetValue = (currentSquats.toFloat() / safeTarget.toFloat()).coerceIn(0f, 1f),
         label = "squatProg"
     )
 
@@ -141,7 +146,7 @@ fun SquatExerciseMissionView(
                     )
                 }
                 Text(
-                    text = "$currentSquats / $targetCount",
+                    text = "$currentSquats / $safeTarget",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = VividCyan
@@ -172,7 +177,7 @@ fun SquatExerciseMissionView(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "${targetCount - currentSquats}",
+                    text = "${(safeTarget - currentSquats).coerceAtLeast(0)}",
                     fontSize = 64.sp,
                     fontWeight = FontWeight.Black,
                     color = TextWhite
@@ -199,7 +204,7 @@ fun SquatExerciseMissionView(
                     text = phaseText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = VividCyan
+                    color = if (sensorUnavailable) AmberWarning else VividCyan
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

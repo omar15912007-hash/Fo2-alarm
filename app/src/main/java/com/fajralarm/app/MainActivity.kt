@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat
 import com.fajralarm.app.data.AlarmModel
 import com.fajralarm.app.data.AlarmRepository
 import com.fajralarm.app.data.MissionType
+import com.fajralarm.app.data.PendingWakeUpCheck
 import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.receiver.AlarmScheduler
 import com.fajralarm.app.receiver.WakeUpCheckReceiver
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             FajrAlarmTheme {
                 var alarms by remember { mutableStateOf(repository.getAllAlarms()) }
+                var pendingWakeUpChecks by remember { mutableStateOf(repository.getPendingWakeUpChecks()) }
                 var currentTab by remember { mutableStateOf(MainTab.ALARMS) }
                 var activeScreen by remember { mutableStateOf<AppScreenState>(AppScreenState.Main) }
                 var startupUpdateManifest by remember { mutableStateOf<UpdateManifest?>(null) }
@@ -101,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(Unit) {
                     onAppResume = {
                         alarms = repository.getAllAlarms()
+                        pendingWakeUpChecks = repository.getPendingWakeUpChecks()
                     }
                     onDispose {
                         onAppResume = null
@@ -175,7 +178,11 @@ class MainActivity : ComponentActivity() {
                                     )
                                     repository.saveOrUpdateAlarm(cleanAlarm)
                                     AlarmScheduler.scheduleAlarm(this@MainActivity, cleanAlarm)
+                                    if (!cleanAlarm.isWakeUpCheckEnabled) {
+                                        WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, cleanAlarm.id)
+                                    }
                                     alarms = repository.getAllAlarms()
+                                    pendingWakeUpChecks = repository.getPendingWakeUpChecks()
                                     Toast.makeText(
                                         this@MainActivity,
                                         formatCompactRemainingTime(cleanAlarm.hour, cleanAlarm.minute, cleanAlarm.daysOfWeek),
@@ -188,6 +195,7 @@ class MainActivity : ComponentActivity() {
                                     WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, screenState.alarm.id)
                                     repository.deleteAlarm(screenState.alarm.id)
                                     alarms = repository.getAllAlarms()
+                                    pendingWakeUpChecks = repository.getPendingWakeUpChecks()
                                     activeScreen = AppScreenState.Main
                                 }
                             )
@@ -273,6 +281,15 @@ class MainActivity : ComponentActivity() {
                                             MainTab.ALARMS -> {
                                                 AlarmsTabContent(
                                                     alarms = alarms,
+                                                    pendingWakeUpChecks = pendingWakeUpChecks,
+                                                    onConfirmWakeUpCheck = { alarmId ->
+                                                        WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, alarmId)
+                                                        pendingWakeUpChecks = repository.getPendingWakeUpChecks()
+                                                        Toast.makeText(this@MainActivity, "Wake-Up Check confirmed!", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onRefreshPendingChecks = {
+                                                        pendingWakeUpChecks = repository.getPendingWakeUpChecks()
+                                                    },
                                                     onAlarmClick = { activeScreen = AppScreenState.EditAlarm(it) },
                                                     onToggle = { alarm, isEnabled ->
                                                         val updated = alarm.copy(isEnabled = isEnabled, currentSnoozeCount = 0)
@@ -289,6 +306,7 @@ class MainActivity : ComponentActivity() {
                                                             WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, updated.id)
                                                         }
                                                         alarms = repository.getAllAlarms()
+                                                        pendingWakeUpChecks = repository.getPendingWakeUpChecks()
                                                     },
                                                     onDuplicate = { alarm ->
                                                         val copyAlarm = alarm.copy(
@@ -309,6 +327,7 @@ class MainActivity : ComponentActivity() {
                                                         WakeUpCheckReceiver.cancelWakeUpCheck(this@MainActivity, alarm.id)
                                                         repository.deleteAlarm(alarm.id)
                                                         alarms = repository.getAllAlarms()
+                                                        pendingWakeUpChecks = repository.getPendingWakeUpChecks()
                                                     },
                                                     onCreateAlarm = { activeScreen = AppScreenState.AddAlarm }
                                                 )
@@ -385,6 +404,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AlarmsTabContent(
     alarms: List<AlarmModel>,
+    pendingWakeUpChecks: List<PendingWakeUpCheck> = emptyList(),
+    onConfirmWakeUpCheck: (String) -> Unit = {},
+    onRefreshPendingChecks: () -> Unit = {},
     onAlarmClick: (AlarmModel) -> Unit,
     onToggle: (AlarmModel, Boolean) -> Unit,
     onDuplicate: (AlarmModel) -> Unit,
@@ -398,6 +420,16 @@ fun AlarmsTabContent(
         while (true) {
             delay(15_000L)
             nowMillis = System.currentTimeMillis()
+            onRefreshPendingChecks()
+        }
+    }
+
+    val activePendingChecks = remember(pendingWakeUpChecks, nowMillis) {
+        pendingWakeUpChecks.filter { check ->
+            when {
+                check.activeDeadlineMillis > 0L -> check.activeDeadlineMillis >= nowMillis
+                else -> check.triggerAtMillis + (15 * 60_000L) >= nowMillis
+            }
         }
     }
 
@@ -455,6 +487,81 @@ fun AlarmsTabContent(
                 fontSize = 13.sp,
                 color = TextMuted
             )
+        }
+
+        if (activePendingChecks.isNotEmpty()) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            ) {
+                activePendingChecks.forEach { check ->
+                    val statusText = if (check.activeDeadlineMillis > 0L) {
+                        val secsLeft = WakeUpCheckReceiver.computeRemainingCheckSeconds(check.activeDeadlineMillis, nowMillis)
+                        "Active countdown · ${secsLeft}s left"
+                    } else {
+                        val minsLeft = ((check.triggerAtMillis - nowMillis).coerceAtLeast(0L) + 59_999L) / 60_000L
+                        if (minsLeft <= 1L) "Check starting soon" else "Check in ${minsLeft} min"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = AlarmyRedSoft,
+                        border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = AlarmyRed,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Wake-Up Check Pending · ${check.alarmLabel.ifBlank { "Alarm" }}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        fontSize = 11.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = { onConfirmWakeUpCheck(check.alarmId) },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "I'm Awake",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AlarmyDeepBackground
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (alarms.isEmpty()) {
@@ -717,16 +824,20 @@ fun AlarmItemCard(
     }
 }
 
-private fun formatNextAlarmDateTime(triggerMillis: Long, nowMillis: Long): String {
+fun formatNextAlarmDateTime(triggerMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
     val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val tomorrowCal = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
     val targetCal = Calendar.getInstance().apply { timeInMillis = triggerMillis }
     val timeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(triggerMillis))
 
-    val sameYear = nowCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR)
-    val dayDiff = targetCal.get(Calendar.DAY_OF_YEAR) - nowCal.get(Calendar.DAY_OF_YEAR)
+    val isToday = nowCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
+        nowCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
+    val isTomorrow = tomorrowCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
+        tomorrowCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
+
     val dayLabel = when {
-        sameYear && dayDiff == 0 -> "Today"
-        sameYear && dayDiff == 1 -> "Tomorrow"
+        isToday -> "Today"
+        isTomorrow -> "Tomorrow"
         else -> SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(triggerMillis))
     }
     return "$dayLabel, $timeStr"

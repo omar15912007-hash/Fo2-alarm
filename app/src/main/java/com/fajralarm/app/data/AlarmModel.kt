@@ -81,3 +81,11 @@ data class AppGlobalSettings(
     val maxQuickMutes: Int = 3, // 1, 2, 3, 5, -1 (Unlimited)
     val isDeepBlueAccent: Boolean = false // false = Electric Blue (#2979FF), true = Deep Blue (#1E88E5)
 )
+
+data class PendingWakeUpCheck(
+    val alarmId: String,
+    val alarmLabel: String,
+    val scheduledAtMillis: Long,
+    val triggerAtMillis: Long,
+    val activeDeadlineMillis: Long = 0L // 0 = waiting to fire; >0 = active countdown deadline
+)

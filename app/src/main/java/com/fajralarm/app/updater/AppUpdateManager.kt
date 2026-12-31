@@ -116,35 +116,68 @@ object AppUpdateManager {
     }
 
     /**
-     * Streams the APK file from GitHub Releases with live 0%–100% progress reporting.
+     * Streams the APK file from GitHub Releases with HTTPS validation, redirect handling,
+     * throttled 0%–100% progress reporting, and atomic temp-file swap.
      */
     suspend fun downloadApk(
         context: Context,
         downloadUrl: String,
         onProgress: (progress: Float, downloadedMb: Float, totalMb: Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        val cleanUrl = downloadUrl.trim()
+        if (cleanUrl.isBlank() || !cleanUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid or non-HTTPS update URL."))
+        }
+
+        val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+        val tempFile = File(targetDir, "alarmy_update.apk.tmp")
+        val targetFile = File(targetDir, "alarmy_update.apk")
         var connection: HttpURLConnection? = null
         try {
-            val url = URL(downloadUrl)
-            connection = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 30000
-                requestMethod = "GET"
+            var currentUrl = cleanUrl
+            var redirectCount = 0
+            val maxRedirects = 5
+            var responseCode: Int
+
+            while (true) {
+                val url = URL(currentUrl)
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 12000
+                    readTimeout = 30000
+                    requestMethod = "GET"
+                }
+                responseCode = connection.responseCode
+                if (responseCode in setOf(301, 302, 303, 307, 308)) {
+                    if (redirectCount >= maxRedirects) {
+                        return@withContext Result.failure(Exception("Too many redirects while downloading update."))
+                    }
+                    val location = connection.getHeaderField("Location")?.trim().orEmpty()
+                    if (location.isBlank()) {
+                        return@withContext Result.failure(Exception("Redirect missing Location header."))
+                    }
+                    val nextUrl = URL(url, location).toString()
+                    if (!nextUrl.startsWith("https://", ignoreCase = true)) {
+                        return@withContext Result.failure(Exception("Refusing non-HTTPS redirect."))
+                    }
+                    connection.disconnect()
+                    currentUrl = nextUrl
+                    redirectCount++
+                } else {
+                    break
+                }
             }
 
-            if (connection.responseCode !in 200..299) {
-                return@withContext Result.failure(Exception("HTTP ${connection.responseCode}: ${connection.responseMessage}"))
+            if (responseCode !in 200..299) {
+                return@withContext Result.failure(Exception("HTTP $responseCode: ${connection.responseMessage}"))
             }
 
             val totalBytes = connection.contentLengthLong
-            val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
-            val targetFile = File(targetDir, "alarmy_update.apk")
-            if (targetFile.exists()) {
-                targetFile.delete()
-            }
+            if (tempFile.exists()) tempFile.delete()
+            var lastReportMs = 0L
 
             connection.inputStream.use { input ->
-                FileOutputStream(targetFile).use { output ->
+                FileOutputStream(tempFile).use { output ->
                     val buffer = ByteArray(8192)
                     var bytesRead: Int
                     var totalRead = 0L
@@ -153,20 +186,37 @@ object AppUpdateManager {
                         ensureActive()
                         output.write(buffer, 0, bytesRead)
                         totalRead += bytesRead
-                        val progress = if (totalBytes > 0) (totalRead.toFloat() / totalBytes.toFloat()) else 0f
-                        val downloadedMb = totalRead / (1024f * 1024f)
-                        val totalMb = if (totalBytes > 0) (totalBytes / (1024f * 1024f)) else 0f
-
-                        withContext(Dispatchers.Main) {
-                            onProgress(progress, downloadedMb, totalMb)
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastReportMs >= 100L) {
+                            lastReportMs = nowMs
+                            val progress = if (totalBytes > 0) (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                            val downloadedMb = totalRead / (1024f * 1024f)
+                            val totalMb = if (totalBytes > 0) (totalBytes / (1024f * 1024f)) else 0f
+                            withContext(Dispatchers.Main) {
+                                onProgress(progress, downloadedMb, totalMb)
+                            }
                         }
+                    }
+
+                    val finalMb = totalRead / (1024f * 1024f)
+                    val totalMb = if (totalBytes > 0) (totalBytes / (1024f * 1024f)) else finalMb
+                    withContext(Dispatchers.Main) {
+                        onProgress(1f, finalMb, totalMb)
                     }
                 }
             }
+
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+            }
             Result.success(targetFile)
         } catch (e: CancellationException) {
+            runCatching { if (tempFile.exists()) tempFile.delete() }
             throw e
         } catch (e: Exception) {
+            runCatching { if (tempFile.exists()) tempFile.delete() }
             Result.failure(e)
         } finally {
             runCatching { connection?.disconnect() }

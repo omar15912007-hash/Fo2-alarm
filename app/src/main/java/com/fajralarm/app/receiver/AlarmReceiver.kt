@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.fajralarm.app.data.AlarmRepository
+import com.fajralarm.app.data.SoundCatalog
 import com.fajralarm.app.service.AlarmService
 import com.fajralarm.app.ui.ringing.AlarmRingingActivity
 
@@ -26,11 +27,12 @@ class AlarmReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
-            // Reschedule all active alarms after phone reboot, update, or time change
+            // Reschedule all active alarms and pending wake-up checks after phone reboot, update, or time change
             val repository = AlarmRepository(context)
             repository.getAllAlarms().filter { it.isEnabled }.forEach { alarm ->
                 AlarmScheduler.scheduleAlarm(context, alarm)
             }
+            WakeUpCheckReceiver.reschedulePendingChecks(context)
             return
         }
 
@@ -57,7 +59,7 @@ class AlarmReceiver : BroadcastReceiver() {
         // 2. Start Foreground Audio & Vibration Service
         val serviceIntent = Intent(context, AlarmService::class.java).apply {
             putExtra("EXTRA_ALARM_ID", alarm.id)
-            putExtra("EXTRA_SOUND_RES", alarm.soundResName)
+            putExtra("EXTRA_SOUND_RES", SoundCatalog.sanitizeSoundId(alarm.soundResName))
             putExtra("EXTRA_LABEL", alarm.label)
             putExtra("EXTRA_GENTLE_MINUTES", alarm.gentleWakeUpMinutes)
             putExtra("EXTRA_VIBRATE", alarm.isVibrate)

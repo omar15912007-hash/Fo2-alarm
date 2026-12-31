@@ -19,6 +19,7 @@ class AlarmRepository(context: Context) {
         private const val KEY_SETTINGS = "key_global_settings"
         private const val KEY_ONBOARDING = "key_has_completed_onboarding"
         private const val KEY_CUSTOM_SOUNDS = "key_custom_sounds"
+        private const val KEY_PENDING_WAKE_UP_CHECKS = "key_pending_wake_up_checks"
     }
 
     // --- ALARMS MANAGEMENT ---
@@ -146,5 +147,39 @@ class AlarmRepository(context: Context) {
 
     fun saveGlobalSettings(settings: AppGlobalSettings) {
         prefs.edit().putString(KEY_SETTINGS, gson.toJson(settings)).apply()
+    }
+
+    // --- PENDING WAKE-UP CHECKS ---
+
+    @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
+    fun getPendingWakeUpChecks(): List<PendingWakeUpCheck> {
+        val json = prefs.getString(KEY_PENDING_WAKE_UP_CHECKS, null) ?: return emptyList()
+        val type = object : TypeToken<List<PendingWakeUpCheck>>() {}.type
+        return try {
+            val rawList = gson.fromJson<List<PendingWakeUpCheck>>(json, type) ?: emptyList()
+            rawList.mapNotNull { item ->
+                if (item == null || item.alarmId.isNullOrBlank()) return@mapNotNull null
+                item.copy(alarmLabel = item.alarmLabel ?: "")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to parse pending wake-up checks", e)
+            emptyList()
+        }
+    }
+
+    fun getPendingWakeUpCheck(alarmId: String): PendingWakeUpCheck? {
+        if (alarmId.isBlank()) return null
+        return getPendingWakeUpChecks().firstOrNull { it.alarmId == alarmId }
+    }
+
+    fun upsertPendingWakeUpCheck(check: PendingWakeUpCheck) {
+        val current = getPendingWakeUpChecks().filterNot { it.alarmId == check.alarmId }.toMutableList()
+        current.add(check)
+        prefs.edit().putString(KEY_PENDING_WAKE_UP_CHECKS, gson.toJson(current)).apply()
+    }
+
+    fun removePendingWakeUpCheck(alarmId: String) {
+        val updated = getPendingWakeUpChecks().filterNot { it.alarmId == alarmId }
+        prefs.edit().putString(KEY_PENDING_WAKE_UP_CHECKS, gson.toJson(updated)).apply()
     }
 }

@@ -37,6 +37,7 @@ fun MemoryMatrixMissionView(
     val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
 
     var currentRound by remember { mutableIntStateOf(1) }
+    var roundAttemptNonce by remember { mutableIntStateOf(0) }
     var targetTiles by remember { mutableStateOf(setOf<Int>()) }
     var userSelectedTiles by remember { mutableStateOf(setOf<Int>()) }
     var isMemorizingPhase by remember { mutableStateOf(true) }
@@ -50,14 +51,16 @@ fun MemoryMatrixMissionView(
         userSelectedTiles = emptySet()
         isMemorizingPhase = true
         isError = false
+        roundAttemptNonce++
     }
 
     LaunchedEffect(currentRound, gridDimension) {
         startNewRound()
     }
 
-    LaunchedEffect(isMemorizingPhase) {
-        if (isMemorizingPhase) {
+    LaunchedEffect(currentRound, roundAttemptNonce, gridDimension) {
+        if (roundAttemptNonce > 0) {
+            isMemorizingPhase = true
             delay(2200) // Show pattern for 2.2 seconds
             isMemorizingPhase = false
         }

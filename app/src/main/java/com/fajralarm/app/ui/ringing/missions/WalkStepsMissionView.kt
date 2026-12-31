@@ -42,10 +42,12 @@ fun WalkStepsMissionView(
     val context = LocalContext.current
     val currentOnSuccess by rememberUpdatedState(onSuccess)
     val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
-    var currentSteps by remember { mutableIntStateOf(0) }
+    val safeTarget = targetCount.coerceAtLeast(1)
+    var currentSteps by remember(safeTarget) { mutableIntStateOf(0) }
     var isUsingFallback by remember { mutableStateOf(false) }
+    var sensorUnavailable by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(safeTarget) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val stepDetectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -64,8 +66,8 @@ fun WalkStepsMissionView(
                     if (now - lastStepTime >= 250) {
                         lastStepTime = now
                         currentOnUserInteraction()
-                        if (currentSteps + 1 >= targetCount) {
-                            currentSteps = targetCount
+                        if (currentSteps + 1 >= safeTarget) {
+                            currentSteps = safeTarget
                             hasCompleted = true
                             currentOnSuccess()
                         } else {
@@ -83,8 +85,8 @@ fun WalkStepsMissionView(
                         isAboveThreshold = true
                         lastStepTime = now
                         currentOnUserInteraction()
-                        if (currentSteps + 1 >= targetCount) {
-                            currentSteps = targetCount
+                        if (currentSteps + 1 >= safeTarget) {
+                            currentSteps = safeTarget
                             hasCompleted = true
                             currentOnSuccess()
                         } else {
@@ -108,9 +110,13 @@ fun WalkStepsMissionView(
             stepDetectorSensor != null &&
             sensorManager.registerListener(listener, stepDetectorSensor, SensorManager.SENSOR_DELAY_UI)
 
-        if (!registeredHardwareStep && accelerometer != null) {
-            isUsingFallback = true
-            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        if (!registeredHardwareStep) {
+            if (accelerometer != null) {
+                isUsingFallback = true
+                sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+            } else {
+                sensorUnavailable = true
+            }
         }
 
         onDispose {
@@ -119,7 +125,7 @@ fun WalkStepsMissionView(
     }
 
     val progress by animateFloatAsState(
-        targetValue = (currentSteps.toFloat() / targetCount.toFloat()).coerceIn(0f, 1f),
+        targetValue = (currentSteps.toFloat() / safeTarget.toFloat()).coerceIn(0f, 1f),
         label = "walkStepProg"
     )
 
@@ -153,7 +159,7 @@ fun WalkStepsMissionView(
                     )
                 }
                 Text(
-                    text = "$currentSteps / $targetCount",
+                    text = "$currentSteps / $safeTarget",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = VividCyan
@@ -184,7 +190,7 @@ fun WalkStepsMissionView(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "${targetCount - currentSteps}",
+                    text = "${(safeTarget - currentSteps).coerceAtLeast(0)}",
                     fontSize = 64.sp,
                     fontWeight = FontWeight.Black,
                     color = TextWhite
@@ -215,13 +221,13 @@ fun WalkStepsMissionView(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (isUsingFallback) {
-                        "Using motion sensor fallback. Walk steadily to count steps."
-                    } else {
-                        "Cadence validation enforces actual walking. Fast shaking won't count."
+                    text = when {
+                        sensorUnavailable -> "Step and accelerometer sensors are unavailable on this device."
+                        isUsingFallback -> "Using motion sensor fallback. Walk steadily to count steps."
+                        else -> "Cadence validation enforces actual walking. Fast shaking won't count."
                     },
                     fontSize = 11.sp,
-                    color = TextSecondary
+                    color = if (sensorUnavailable) AmberWarning else TextSecondary
                 )
             }
         }

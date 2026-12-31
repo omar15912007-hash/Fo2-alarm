@@ -9,3 +9,5 @@
 .externalNativeBuild
 .cxx
 *.apk
+graphify-out/
+.100x/

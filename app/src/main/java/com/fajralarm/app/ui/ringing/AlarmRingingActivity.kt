@@ -62,12 +62,13 @@ class AlarmRingingActivity : ComponentActivity() {
     private val isPreviewModeState = mutableStateOf(false)
     private val isWakeUpCheckModeState = mutableStateOf(false)
     private val isWakeUpRetriggerState = mutableStateOf(false)
+    private val wakeUpDeadlineMillisState = mutableLongStateOf(0L)
     private val triggerNonceState = mutableIntStateOf(0)
     private val globalSettingsState = mutableStateOf(AppGlobalSettings())
     private var wakeUpConfirmCallback: ((String) -> Unit)? = null
     private var startTimeMillis: Long = 0L
 
-    private fun resolveAlarmFromIntent(intent: Intent?) {
+    private fun resolveAlarmFromIntent(intent: Intent?, isNewIntent: Boolean = false) {
         val isPreview = intent?.getBooleanExtra("EXTRA_IS_PREVIEW", false) ?: false
         val isWakeUpCheck = intent?.getBooleanExtra("EXTRA_IS_WAKE_UP_CHECK", false) ?: false
         val isWakeUpRetrigger = intent?.getBooleanExtra("EXTRA_IS_WAKE_UP_RETRIGGER", false) ?: false
@@ -82,11 +83,39 @@ class AlarmRingingActivity : ComponentActivity() {
 
         val sanitized = resolved.copy(soundResName = SoundCatalog.sanitizeSoundId(resolved.soundResName))
 
+        val resolvedDeadline = if (isWakeUpCheck) {
+            val fromIntent = intent?.getLongExtra(WakeUpCheckReceiver.EXTRA_CHECK_DEADLINE_MILLIS, 0L) ?: 0L
+            when {
+                fromIntent > 0L -> fromIntent
+                else -> {
+                    val savedDeadline = repository.getPendingWakeUpCheck(sanitized.id)?.activeDeadlineMillis ?: 0L
+                    if (savedDeadline > 0L) savedDeadline
+                    else System.currentTimeMillis() + (WakeUpCheckReceiver.TIMEOUT_SECONDS * 1000L)
+                }
+            }
+        } else {
+            0L
+        }
+
+        // Preserve active mission/check progress when watchdog, accessibility, or notification refocuses this screen
+        if (isNewIntent &&
+            activeAlarmState.value?.id == sanitized.id &&
+            isWakeUpCheckModeState.value == isWakeUpCheck &&
+            isPreviewModeState.value == isPreview &&
+            isWakeUpRetriggerState.value == isWakeUpRetrigger
+        ) {
+            if (isWakeUpCheck && resolvedDeadline > 0L) {
+                wakeUpDeadlineMillisState.longValue = resolvedDeadline
+            }
+            return
+        }
+
         startTimeMillis = System.currentTimeMillis()
         globalSettingsState.value = repository.getGlobalSettings()
         isPreviewModeState.value = isPreview
         isWakeUpCheckModeState.value = isWakeUpCheck
         isWakeUpRetriggerState.value = isWakeUpRetrigger
+        wakeUpDeadlineMillisState.longValue = resolvedDeadline
         activeAlarmState.value = sanitized
         triggerNonceState.intValue++
     }
@@ -95,7 +124,7 @@ class AlarmRingingActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (::repository.isInitialized) {
-            resolveAlarmFromIntent(intent)
+            resolveAlarmFromIntent(intent, isNewIntent = true)
         }
     }
 
@@ -150,33 +179,62 @@ class AlarmRingingActivity : ComponentActivity() {
                 val totalMuteLimitSecs = globalSettings.missionTimeLimitSeconds.coerceAtLeast(10)
 
                 if (isWakeUpCheckMode) {
+                    val deadlineMillis = wakeUpDeadlineMillisState.longValue.takeIf { it > 0L }
+                        ?: (System.currentTimeMillis() + (WakeUpCheckReceiver.TIMEOUT_SECONDS * 1000L))
+                    val totalSecs = WakeUpCheckReceiver.computeRemainingCheckSeconds(
+                        deadlineMillis,
+                        startTimeMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    ).coerceAtLeast(1)
+
                     WakeUpCheckScreen(
                         alarm = targetAlarm,
-                        timeoutSeconds = WakeUpCheckReceiver.TIMEOUT_SECONDS,
+                        deadlineMillis = deadlineMillis,
+                        totalSeconds = if (isPreview) totalSecs else WakeUpCheckReceiver.TIMEOUT_SECONDS,
+                        triggerNonce = triggerNonce,
+                        isPreview = isPreview,
                         onConfirmAwake = {
-                            WakeUpCheckReceiver.cancelWakeUpCheck(this@AlarmRingingActivity, targetAlarm.id)
-                            Toast.makeText(
-                                this@AlarmRingingActivity,
-                                "Wake-Up Check confirmed!",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            if (isPreview) {
+                                Toast.makeText(
+                                    this@AlarmRingingActivity,
+                                    "Wake-Up Check preview confirmed!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                WakeUpCheckReceiver.cancelWakeUpCheck(this@AlarmRingingActivity, targetAlarm.id)
+                                Toast.makeText(
+                                    this@AlarmRingingActivity,
+                                    "Wake-Up Check confirmed!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                             finish()
                         },
                         onTimeoutExpired = {
-                            // Cancel pending broadcast timeout before starting alarm to prevent double-fire
-                            WakeUpCheckReceiver.cancelPendingTimeoutOnly(this@AlarmRingingActivity, targetAlarm.id)
-                            isWakeUpCheckModeState.value = false
-                            isWakeUpRetriggerState.value = true
-                            val serviceIntent = Intent(this@AlarmRingingActivity, AlarmService::class.java).apply {
-                                putExtra("EXTRA_ALARM_ID", targetAlarm.id)
-                                putExtra("EXTRA_SOUND_RES", SoundCatalog.sanitizeSoundId(targetAlarm.soundResName))
-                                putExtra("EXTRA_LABEL", "${targetAlarm.label} (Check Failed)")
-                                putExtra("EXTRA_VIBRATE", targetAlarm.isVibrate)
-                                putExtra("EXTRA_VOLUME", targetAlarm.volume)
-                                putExtra("EXTRA_LOUD_BOOST", targetAlarm.isLoudBoostEnabled)
-                                putExtra("EXTRA_IS_WAKE_UP_RETRIGGER", true)
+                            if (isPreview) {
+                                Toast.makeText(
+                                    this@AlarmRingingActivity,
+                                    "Preview: Check timed out — alarm would re-ring",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                finish()
+                            } else {
+                                // Cancel pending broadcast timeout before starting alarm to prevent double-fire
+                                WakeUpCheckReceiver.cancelPendingTimeoutOnly(this@AlarmRingingActivity, targetAlarm.id)
+                                startTimeMillis = System.currentTimeMillis()
+                                isWakeUpCheckModeState.value = false
+                                isWakeUpRetriggerState.value = true
+                                triggerNonceState.intValue++
+                                val serviceIntent = Intent(this@AlarmRingingActivity, AlarmService::class.java).apply {
+                                    putExtra("EXTRA_ALARM_ID", targetAlarm.id)
+                                    putExtra("EXTRA_SOUND_RES", SoundCatalog.sanitizeSoundId(targetAlarm.soundResName))
+                                    putExtra("EXTRA_LABEL", "${targetAlarm.label} (Check Failed)")
+                                    putExtra("EXTRA_VIBRATE", targetAlarm.isVibrate)
+                                    putExtra("EXTRA_VOLUME", targetAlarm.volume)
+                                    putExtra("EXTRA_LOUD_BOOST", targetAlarm.isLoudBoostEnabled)
+                                    putExtra("EXTRA_IS_WAKE_UP_RETRIGGER", true)
+                                }
+                                ContextCompat.startForegroundService(this@AlarmRingingActivity, serviceIntent)
                             }
-                            ContextCompat.startForegroundService(this@AlarmRingingActivity, serviceIntent)
                         }
                     )
                 } else {
@@ -342,7 +400,9 @@ class AlarmRingingActivity : ComponentActivity() {
                                                 )
                                             }
                                             MissionType.NONE -> {
-                                                onMissionCompleted(targetAlarm)
+                                                LaunchedEffect(targetAlarm.id, triggerNonce) {
+                                                    onMissionCompleted(targetAlarm)
+                                                }
                                             }
                                         }
                                     }
@@ -543,42 +603,78 @@ class AlarmRingingActivity : ComponentActivity() {
 @Composable
 fun WakeUpCheckScreen(
     alarm: AlarmModel,
-    timeoutSeconds: Int = 100,
+    deadlineMillis: Long,
+    totalSeconds: Int = WakeUpCheckReceiver.TIMEOUT_SECONDS,
+    triggerNonce: Int = 0,
+    isPreview: Boolean = false,
     onConfirmAwake: () -> Unit,
     onTimeoutExpired: () -> Unit
 ) {
     val context = LocalContext.current
     val currentOnTimeoutExpired by rememberUpdatedState(onTimeoutExpired)
-    var remainingSeconds by remember { mutableIntStateOf(timeoutSeconds) }
+    var remainingSeconds by remember(alarm.id, triggerNonce, deadlineMillis) {
+        mutableIntStateOf(WakeUpCheckReceiver.computeRemainingCheckSeconds(deadlineMillis))
+    }
 
-    LaunchedEffect(Unit) {
-        runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    DisposableEffect(context, alarm.id, triggerNonce) {
+        val vibrator = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
                 vm.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
                 context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1))
+        }.getOrNull()
+
+        onDispose {
+            runCatching { vibrator?.cancel() }
+        }
+    }
+
+    // Pulse gentle vibration on entry and every 15s while waiting
+    LaunchedEffect(alarm.id, triggerNonce) {
+        val vibrator = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(longArrayOf(0, 400, 200, 400), -1)
+                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+        }.getOrNull()
+
+        while (true) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator?.vibrate(longArrayOf(0, 400, 200, 400), -1)
+                }
+            }
+            delay(15_000L)
+        }
+    }
+
+    // Wall-clock synced countdown (accurate across screen locks / backgrounding)
+    LaunchedEffect(alarm.id, triggerNonce, deadlineMillis) {
+        var fired = false
+        while (!fired) {
+            val left = WakeUpCheckReceiver.computeRemainingCheckSeconds(deadlineMillis)
+            remainingSeconds = left
+            if (left <= 0) {
+                fired = true
+                currentOnTimeoutExpired()
+            } else {
+                delay(250L)
             }
         }
     }
 
-    LaunchedEffect(timeoutSeconds) {
-        while (remainingSeconds > 0) {
-            delay(1000)
-            remainingSeconds--
-        }
-        currentOnTimeoutExpired()
-    }
-
+    val safeTotal = totalSeconds.coerceAtLeast(1)
     val progress by animateFloatAsState(
-        targetValue = (remainingSeconds.toFloat() / timeoutSeconds.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+        targetValue = (remainingSeconds.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f),
         label = "wakeUpCheckProgress"
     )
 
@@ -600,7 +696,7 @@ fun WakeUpCheckScreen(
                     border = BorderStroke(1.dp, AlarmyRed.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = "WAKE-UP CHECK",
+                        text = if (isPreview) "WAKE-UP CHECK PREVIEW" else "WAKE-UP CHECK",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = AlarmyRed,

@@ -35,7 +35,8 @@ fun ShakeMissionView(
     val context = LocalContext.current
     val currentOnSuccess by rememberUpdatedState(onSuccess)
     val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
-    var shakesRemaining by remember { mutableIntStateOf(targetShakes) }
+    val safeTarget = targetShakes.coerceAtLeast(1)
+    var shakesRemaining by remember(safeTarget) { mutableIntStateOf(safeTarget) }
     var sensorUnavailable by remember { mutableStateOf(false) }
 
     val threshold = when (sensitivityLevel) {
@@ -44,7 +45,7 @@ fun ShakeMissionView(
         else -> 10.0f // High sensitivity
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(safeTarget, threshold) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
@@ -58,13 +59,21 @@ fun ShakeMissionView(
             override fun onSensorChanged(event: SensorEvent?) {
                 if (event == null || hasCompleted) return
                 val curTime = System.currentTimeMillis()
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+
+                if (lastUpdate == 0L) {
+                    lastUpdate = curTime
+                    lastX = x
+                    lastY = y
+                    lastZ = z
+                    return
+                }
+
                 if ((curTime - lastUpdate) > 130) {
                     val diffTime = curTime - lastUpdate
                     lastUpdate = curTime
-
-                    val x = event.values[0]
-                    val y = event.values[1]
-                    val z = event.values[2]
 
                     val speed = sqrt(((x - lastX) * (x - lastX) + (y - lastY) * (y - lastY) + (z - lastZ) * (z - lastZ)).toDouble()) / diffTime * 10000
 
@@ -99,11 +108,10 @@ fun ShakeMissionView(
         }
     }
 
-        val safeTarget = targetShakes.coerceAtLeast(1)
-        val progress by animateFloatAsState(
-            targetValue = (safeTarget - shakesRemaining).toFloat() / safeTarget.toFloat(),
-            label = "shakeProg"
-        )
+    val progress by animateFloatAsState(
+        targetValue = (safeTarget - shakesRemaining).toFloat() / safeTarget.toFloat(),
+        label = "shakeProg"
+    )
 
     Column(
         modifier = Modifier

@@ -1,7 +1,7 @@
 {
-  "latestVersionCode": 7,
-  "latestVersionName": "1.0.6",
-  "releaseNotes": "Fo2 v1.0.6 - تحويل الواجهة إلى ثيم أسود في أزرق (#0A0C12 / #131722 / #2979FF / #38BDF8)، وتظبيط عجلة AM/PM لتكون متناسقة داخل نفس إطار الاختيار مع الساعات والدقائق.",
+  "latestVersionCode": 8,
+  "latestVersionName": "1.0.7",
+  "releaseNotes": "Fo2 v1.0.7 - إصلاح شامل لميزة Wake-Up Check (حفظ الحالة بعد إعادة التشغيل، عدّاد زمني مرتبط بالوقت الحقيقي، قناة إشعارات تتجاوز وضع عدم الإزعاج، إشعار مستقل لكل منبه، بانر تأكيد حي في الرئيسية وزر تجربة 15 ثانية). إصلاح إعادة ضبط المهام وحفظ الصوت/الاهتزاز، تحسين تحديث GitHub OTA (HTTPS + Redirects + حفظ ذري)، وإصلاح حساب Tomorrow عند نهاية السنة.",
   "isForceUpdate": false,
-  "apkDownloadUrl": "https://github.com/omar15912007-hash/Fo2-alarm/releases/download/v1.0.6/Alarm.apk"
+  "apkDownloadUrl": "https://github.com/omar15912007-hash/Fo2-alarm/releases/download/v1.0.7/Alarm.apk"
 }
